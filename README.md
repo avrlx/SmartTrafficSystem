@@ -1,41 +1,61 @@
-# Smart Traffic Signal System with Ambulance & Pedestrian Priority
+# Smart Traffic Light System
 
-An intelligent four-way traffic intersection simulation that combines adaptive traffic signal management, ambulance prioritization, pedestrian safety, and reinforcement learning.
+An offline Python simulation of a four-way traffic junction with adaptive signal control, ambulance prioritization, and reinforcement learning.
 
 ## Features
 
-- Four-way traffic intersection simulation.
-- Vehicle arrival and queue management.
-- Fixed-time traffic signal controller.
-- Adaptive traffic control using queue information.
-- Ambulance detection and emergency signal priority.
-- Pedestrian arrival, waiting queues, and crossing phases.
-- Q-learning-based traffic optimization (in development).
-- Traffic performance comparison and visualization (in development).
+- Single four-way junction serving North-South (NS) and East-West (EW) axes.
+- One-lane approaches with straight-through vehicle movement.
+- Fixed-timer, tuned-timer, smart-rule, smart-rule with ambulance override, and tabular Q-learning control.
+- Immutable safety clearance and ambulance preemption hierarchy.
+- Queue accounting that includes stopped vehicles and entry backlog.
+- Deterministic, reproducible simulation and evaluation.
+- Optional pedestrian simulation, kept outside the core V2 evaluation.
+- CSV metrics and visualization for controller comparison.
 
 ## Technology Stack
 
 - Python 3.10+
 - Tkinter for graphical visualization
 - Custom Python simulation engine
-- Q-learning implemented using Python
+- Standard-library tabular Q-learning
+- Pygame or Tkinter-based visualization
 - Matplotlib for optional performance graphs
+
+## Core V2 Parameters
+
+| Parameter | Value |
+|---|---:|
+| Simulation step | 0.5 seconds |
+| Approach road length | 150 metres |
+| Vehicle length | 4.5 metres |
+| Minimum vehicle gap | 2 metres |
+| Maximum vehicle speed | 10 m/s |
+| Acceleration | 2 m/s² |
+| Braking | 4 m/s² |
+| Green block | 10 seconds |
+| Yellow phase | 3 seconds |
+| All-red phase | 1 second |
+| Maximum vehicle wait | 90 seconds |
+| Episode duration | 20 minutes (1,200 seconds) |
+
+No controller decision can skip the 4-second yellow/all-red clearance. A continuous vehicle wait exceeding 90 seconds forces the appropriate axis, except that ambulance preemption has priority.
 
 ## Project Structure
 
 ```text
 SmartTrafficSystem/
-├── simulation/
-├── controllers/
-├── training/
-├── visualization/
-├── tests/
-├── results/
-├── config.py
-├── main.py
+├── simulation/        # Physics, traffic, signals, optional pedestrian extension
+├── controllers/      # Fixed, tuned, smart-rule, and Q-learning controllers
+├── training/         # Training, scenarios, evaluation, and metrics
+├── visualization/    # Renderer and comparison dashboard
+├── test/             # Unit and integration tests
+├── results/          # CSV exports and benchmark logs
+├── config.py         # Shared V2 constants
+├── main.py           # Application entry point
 ├── requirements.txt
 ├── README.md
-└── .gitignore
+└── LICENSE
 ```
 
 ## Requirements
@@ -46,10 +66,9 @@ SmartTrafficSystem/
 
 ## Installation
 
-Clone the repository:
+Clone the repository, then enter the project directory:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/SmartTrafficSystem.git
 cd SmartTrafficSystem
 ```
 
@@ -86,16 +105,18 @@ python main.py
 ## Run Tests
 
 ```bash
-python tests/test_traffic.py
-python tests/test_signal.py
-python tests/test_ambulance.py
+PYTHONPATH=. python test/test_road.py
+PYTHONPATH=. python test/test_signal.py
+PYTHONPATH=. python test/test_ambulance.py
+PYTHONPATH=. python test/test_traffic.py
+PYTHONPATH=. python test/test_pedestrian.py
 ```
 
 ## Project Status
 
-The current development stage includes the basic traffic simulation engine, pedestrian queues, signal phases, and initial ambulance-priority logic.
+The repository contains the simulation engine, signal safety logic, conventional and learning controllers, an optional pedestrian extension, and evaluation entry points. Pedestrian behavior is not part of the core V2 benchmark.
 
-Q-learning integration, graphical visualization, and systematic performance evaluation are planned development stages.
+Headless training and reproducible controller comparison should use the 20 tuning seeds and 50 locked testing seeds specified for V2 evaluation. Final implementation and locked-test reporting remain separate from development tuning.
 
 ## Team Contribution
 
@@ -107,4 +128,4 @@ This is an educational simulation prototype. It is not a certified traffic-contr
 
 ## License
 
-MIT License (add a LICENSE file before distributing the project under this license).
+MIT License. Copyright (c) 2026 Aviral Singh.
