@@ -1,2 +1,4 @@
 # Core simulation uses Python standard library only.
 # Optional visualization dependencies can be added later.
+
+numpy
