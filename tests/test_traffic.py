@@ -1,29 +1,80 @@
+import unittest
 
+from config import MAX_WAIT_TIME, ROADS, TIME_STEP
+from simulation.signal import Phase
 from simulation.traffic import TrafficSimulation
 
-simulation = TrafficSimulation(seed=42)
 
-print("Starting traffic simulation...")
+def no_arrivals():
+    return {road: 0.0 for road in ROADS}
 
-for _ in range(1200):
-    simulation.step()
 
-metrics = simulation.get_metrics()
+class TrafficTests(unittest.TestCase):
+    def test_same_seed_is_reproducible_and_different_seed_changes_traffic(self):
+        rates = {road: 0.1 for road in ROADS}
+        first = TrafficSimulation(seed=44, arrival_probabilities=rates)
+        second = TrafficSimulation(seed=44, arrival_probabilities=rates)
+        different = TrafficSimulation(seed=45, arrival_probabilities=rates)
+        for _ in range(100):
+            first.step()
+            second.step()
+            different.step()
+        self.assertEqual(first.get_state(), second.get_state())
+        self.assertNotEqual(first.get_state(), different.get_state())
 
-print("\n--- SIMULATION RESULTS ---")
-print("Simulation time:", metrics["time"], "seconds")
-print("Signal phase:", metrics["signal_phase"])
-print("Vehicle queues:", metrics["vehicle_queues"])
-print("Vehicles arrived:", metrics["total_vehicles_arrived"])
-print("Vehicles passed:", metrics["total_vehicles_passed"])
-print("Ambulances arrived:", metrics["ambulances_arrived"])
-print("Ambulances passed:", metrics["ambulances_passed"])
-print("Pedestrians waiting:", metrics["pedestrians_waiting"])
-print("Pedestrians served:", metrics["pedestrians_served"])
-print("Pedestrian average wait:", metrics["pedestrian_average_wait"])
+    def test_generation_uses_all_roads_and_accounting_never_loses_a_vehicle(self):
+        simulation = TrafficSimulation(seed=7, arrival_probabilities={road: 1.0 for road in ROADS})
+        simulation.step()
+        self.assertEqual(simulation.created, len(ROADS))
+        self.assertTrue(simulation.vehicle_accounting()["valid"])
+        for _ in range(100):
+            simulation.step()
+            self.assertTrue(simulation.vehicle_accounting()["valid"])
 
-assert metrics["time"] == 600.0
-assert metrics["total_vehicles_arrived"] > 0
-assert metrics["pedestrians_served"] >= 0
+    def test_full_entry_becomes_backlog_and_is_included_in_axis_queue(self):
+        simulation = TrafficSimulation(seed=1, arrival_probabilities=no_arrivals())
+        for _ in range(3):
+            simulation.spawn("North")
+        north = simulation.roads["North"]
+        self.assertEqual(len(north.vehicles), 1)
+        self.assertEqual(len(north.backlog), 2)
+        self.assertEqual(north.queue_count(), 3)
+        self.assertEqual(simulation.axis_queue("NS"), 3)
+        self.assertTrue(simulation.vehicle_accounting()["valid"])
 
-print("\nIntegrated simulation test passed.")
+    def test_wait_cap_serves_waiting_axis_through_clearance(self):
+        simulation = TrafficSimulation(seed=0, arrival_probabilities=no_arrivals())
+        vehicle = simulation.spawn("East")
+        vehicle.wait_time = MAX_WAIT_TIME
+        for _ in range(20):
+            simulation.step()
+        self.assertEqual(simulation.signal.phase, Phase.YELLOW)
+        for _ in range(6):
+            simulation.step()
+        self.assertEqual(simulation.signal.phase, Phase.ALL_RED)
+        for _ in range(2):
+            simulation.step()
+        self.assertEqual(simulation.signal.phase, Phase.EW_GREEN)
+
+    def test_simultaneous_wait_caps_choose_the_oldest_waiting_axis(self):
+        simulation = TrafficSimulation(seed=0, arrival_probabilities=no_arrivals())
+        simulation.spawn("North").wait_time = MAX_WAIT_TIME
+        simulation.spawn("East").wait_time = MAX_WAIT_TIME
+        simulation.step()
+        self.assertEqual(simulation.max_wait_axis(), "EW")
+        for _ in range(19):
+            simulation.step()
+        self.assertEqual(simulation.signal.phase, Phase.YELLOW)
+
+    def test_headless_twenty_minute_episode_and_main_metrics(self):
+        simulation = TrafficSimulation(seed=9, arrival_probabilities={road: 0.02 for road in ROADS})
+        for _ in range(round(20 * 60 / TIME_STEP)):
+            simulation.step()
+        metrics = simulation.get_metrics()
+        self.assertEqual(metrics["time"], 1200.0)
+        self.assertTrue(simulation.vehicle_accounting()["valid"])
+        self.assertEqual(metrics["total_vehicles_arrived"], simulation.created)
+
+
+if __name__ == "__main__":
+    unittest.main()

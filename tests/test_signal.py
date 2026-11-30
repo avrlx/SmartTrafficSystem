@@ -1,32 +1,80 @@
+import unittest
 
-from simulation.signal import SignalController
-from simulation.pedestrian import PedestrianSystem
+from config import ALL_RED_DURATION, GREEN_DURATION, TIME_STEP, YELLOW_DURATION
+from simulation.signal import Phase, TrafficSignal
 
-signal = SignalController()
-pedestrians = PedestrianSystem()
 
-# Exactly one pedestrian, waiting for 100 seconds
-pedestrians.queues["North"].append(-100.0)
+def advance(signal, seconds, **kwargs):
+    for _ in range(round(seconds / TIME_STEP)):
+        signal.update(TIME_STEP, **kwargs)
 
-print("Initial phase:", signal.phase)
 
-dt = 0.5
+class SignalTests(unittest.TestCase):
+    def test_initial_axis_and_invalid_axes(self):
+        self.assertEqual(TrafficSignal("NS").phase, Phase.NS_GREEN)
+        self.assertEqual(TrafficSignal("EW").phase, Phase.EW_GREEN)
+        with self.assertRaises(ValueError):
+            TrafficSignal("bad")
+        with self.assertRaises(ValueError):
+            TrafficSignal().request_axis("bad")
+        with self.assertRaises(ValueError):
+            TrafficSignal().update(0)
 
-for step in range(1, 29):
-    current_time = step * dt
+    def test_normal_green_last_exactly_one_block(self):
+        signal = TrafficSignal("NS")
+        advance(signal, GREEN_DURATION - TIME_STEP, requested_axis="EW")
+        self.assertEqual(signal.phase, Phase.NS_GREEN)
+        signal.update(TIME_STEP, requested_axis="EW")
+        self.assertEqual(signal.phase, Phase.YELLOW)
+        self.assertFalse(signal.is_green("NS"))
+        self.assertFalse(signal.is_green("EW"))
 
-    # No pedestrians.step() here.
-    # We are testing signal logic, not random arrivals.
-    signal.step(dt, current_time, pedestrians)
+    def test_default_schedule_alternates_blocks(self):
+        signal = TrafficSignal("NS")
+        advance(signal, GREEN_DURATION)
+        self.assertEqual(signal.phase, Phase.YELLOW)
+        advance(signal, YELLOW_DURATION + ALL_RED_DURATION)
+        self.assertEqual(signal.phase, Phase.EW_GREEN)
 
-print("Phase after 14 seconds:", signal.phase)
-print("Pedestrian walk active:", signal.pedestrian_walk_active())
-print("Pedestrians served:", pedestrians.total_served)
-print("Vehicles allowed:", signal.vehicle_green_axis())
+    def test_clearance_durations_and_no_opposing_green(self):
+        signal = TrafficSignal("NS")
+        advance(signal, GREEN_DURATION, requested_axis="EW")
+        advance(signal, YELLOW_DURATION - TIME_STEP)
+        self.assertEqual(signal.phase, Phase.YELLOW)
+        signal.update(TIME_STEP)
+        self.assertEqual(signal.phase, Phase.ALL_RED)
+        advance(signal, ALL_RED_DURATION - TIME_STEP)
+        self.assertEqual(signal.phase, Phase.ALL_RED)
+        signal.update(TIME_STEP)
+        self.assertEqual(signal.phase, Phase.EW_GREEN)
+        self.assertTrue(signal.is_green("EW"))
+        self.assertFalse(signal.is_green("NS"))
 
-assert signal.phase == "PED_WALK"
-assert pedestrians.total_served == 1
-assert pedestrians.waiting_count() == 0
-assert signal.vehicle_green_axis() is None
+    def test_request_change_during_clearance_does_not_bypass_it(self):
+        signal = TrafficSignal("NS")
+        advance(signal, GREEN_DURATION, requested_axis="EW")
+        advance(signal, YELLOW_DURATION / 2, requested_axis="NS")
+        self.assertEqual(signal.phase, Phase.YELLOW)
+        advance(signal, YELLOW_DURATION / 2)
+        self.assertEqual(signal.phase, Phase.ALL_RED)
+        advance(signal, ALL_RED_DURATION)
+        self.assertEqual(signal.phase, Phase.EW_GREEN)
 
-print("Signal controller test passed.")
+    def test_wait_cap_is_only_applied_at_green_boundary(self):
+        signal = TrafficSignal("NS")
+        advance(signal, GREEN_DURATION - TIME_STEP, max_wait_axis="EW")
+        self.assertEqual(signal.phase, Phase.NS_GREEN)
+        signal.update(TIME_STEP, max_wait_axis="EW")
+        self.assertEqual(signal.phase, Phase.YELLOW)
+
+    def test_repeated_requests_cannot_create_direct_green_transition(self):
+        signal = TrafficSignal("NS")
+        for _ in range(round(GREEN_DURATION / TIME_STEP)):
+            signal.update(TIME_STEP, requested_axis="EW")
+        for _ in range(20):
+            self.assertNotEqual((signal.is_green("NS"), signal.is_green("EW")), (True, True))
+            signal.update(TIME_STEP, requested_axis="NS")
+
+
+if __name__ == "__main__":
+    unittest.main()

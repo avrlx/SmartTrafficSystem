@@ -9,7 +9,10 @@ from config import (
 
 
 class PedestrianSystem:
-    def __init__(self):
+    def __init__(self, seed=None, rng=None):
+        if rng is not None and seed is not None:
+            raise ValueError("pass either seed or rng, not both")
+        self.rng = rng if rng is not None else random.Random(seed)
         self.queues = {
             name: [] for name in PEDESTRIAN_CROSSINGS
         }
@@ -32,7 +35,7 @@ class PedestrianSystem:
         )
 
         for crossing in PEDESTRIAN_CROSSINGS:
-            if random.random() < arrival_probability:
+            if self.rng.random() < arrival_probability:
                 self.queues[crossing].append(current_time)
                 self.total_arrived += 1
 
