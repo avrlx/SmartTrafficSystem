@@ -1,70 +1,102 @@
-import os
+"""Headless tabular-Q-learning training for the project simulation."""
+from __future__ import annotations
 
+import argparse
+import csv
+from pathlib import Path
+from typing import Iterable
+
+from config import EPISODE_LENGTH, GREEN_DURATION, ROADS, TIME_STEP, VEHICLE_ARRIVAL_RATE_PER_MIN
 from controllers.q_learning import QLearningController
+from simulation.traffic import TrafficSimulation
 
 
-EPISODES = 500
-EPSILON_DECAY_EPISODES = int(EPISODES * 0.70)
-Q_TABLE_PATH = "training/q_table.json"
+def calculate_reward(waiting_vehicle_seconds: float) -> float:
+    """Reward the negative change in simulation wait time between decisions."""
+    return -float(waiting_vehicle_seconds)
 
 
-def calculate_reward(waiting_vehicle_seconds):
-    """Negative waiting time encourages reducing traffic delays."""
-    return -waiting_vehicle_seconds
+def _wait_total(simulation: TrafficSimulation) -> float:
+    metrics = simulation.get_metrics()
+    return metrics["average_vehicle_wait"] * metrics["total_vehicles_arrived"]
 
 
-def train():
-    agent = QLearningController()
-    episode_rewards = []
+def run_episode(agent: QLearningController, *, seed: int, duration_s: float, explore: bool = True) -> dict[str, float | int]:
+    """Run one episode through the real simulation's safe request interface."""
+    probability = VEHICLE_ARRIVAL_RATE_PER_MIN * TIME_STEP / 60.0
+    simulation = TrafficSimulation(seed=seed, arrival_probabilities={road: probability for road in ROADS})
+    state, reward_total, decisions, requested_axis = simulation.get_state(), 0.0, 0, None
+    steps, block_steps = round(duration_s / TIME_STEP), max(1, round(GREEN_DURATION / TIME_STEP))
+    for step in range(steps):
+        if step % block_steps == 0:
+            requested_axis, start_state, start_wait = agent.choose_next_axis(state, explore=explore), state, _wait_total(simulation)
+            decisions += 1
+        simulation.step(requested_axis=requested_axis)
+        if (step + 1) % block_steps == 0 or step + 1 == steps:
+            state = simulation.get_state()
+            reward = calculate_reward(_wait_total(simulation) - start_wait)
+            agent.update(start_state, simulation.signal.green_axis, reward, state, terminal=step + 1 == steps)
+            reward_total += reward
+    metrics = simulation.get_metrics()
+    return {"reward": reward_total, "average_wait_s": metrics["average_vehicle_wait"],
+            "epsilon": agent.epsilon, "visited_states": len(agent.state_visits), "decisions": decisions}
 
-    for episode in range(EPISODES):
 
-        # TODO: Replace with your actual simulation constructor.
-        simulation = create_simulation()
+def train(episodes: int = 500, seed: int = 42, duration_s: float = EPISODE_LENGTH,
+          output_path: str | Path = "training/q_table.json", history_path: str | Path = "training/training_history.csv",
+          snapshot_dir: str | Path | None = "training/snapshots", resume: str | Path | None = None,
+          epsilon: float = 1.0, min_epsilon: float = 0.05,
+          snapshot_episodes: Iterable[int] = (0, 50, 200)) -> tuple[QLearningController, list[dict[str, float | int]]]:
+    """Train, write CSV history, and save final/scheduled Q-table snapshots."""
+    if episodes < 1 or duration_s <= 0:
+        raise ValueError("episodes and duration_s must be positive")
+    agent = QLearningController(epsilon=epsilon, min_epsilon=min_epsilon, seed=seed)
+    if resume is not None:
+        agent.load(resume)
+    snapshot_path, checkpoints = (Path(snapshot_dir) if snapshot_dir else None), set(snapshot_episodes)
+    if snapshot_path and 0 in checkpoints:
+        agent.save(snapshot_path / "episode_0.json")
+    history: list[dict[str, float | int]] = []
+    for episode in range(1, episodes + 1):
+        record = run_episode(agent, seed=seed + episode - 1, duration_s=duration_s)
+        if epsilon > 0:
+            agent.decay_epsilon(episode / episodes)
+        record = {"episode": episode, **record, "epsilon": agent.epsilon}
+        history.append(record)
+        if snapshot_path and episode in checkpoints:
+            agent.save(snapshot_path / f"episode_{episode}.json")
+    agent.save(output_path)
+    if snapshot_path:
+        agent.save(snapshot_path / "final.json")
+    _write_history(history_path, history)
+    return agent, history
 
-        state = simulation.get_state()
-        total_reward = 0
 
-        while not simulation.is_finished():
+def _write_history(path: str | Path, history: list[dict[str, float | int]]) -> None:
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=("episode", "reward", "average_wait_s", "epsilon", "visited_states", "decisions"))
+        writer.writeheader()
+        writer.writerows(history)
 
-            action = agent.choose_next_axis(state)
 
-            # TODO: Connect action to simulation's decision interface.
-            simulation.apply_decision(action)
-
-            simulation.run_decision_block()
-
-            next_state = simulation.get_state()
-
-            # TODO: Obtain waiting vehicle-seconds for this block.
-            waiting_vehicle_seconds = (
-                simulation.get_waiting_vehicle_seconds()
-            )
-
-            reward = calculate_reward(waiting_vehicle_seconds)
-
-            agent.update(state, action, reward, next_state)
-
-            total_reward += reward
-            state = next_state
-
-        progress = (episode + 1) / EPISODES
-        agent.decay_epsilon(progress)
-
-        episode_rewards.append(total_reward)
-
-        if (episode + 1) % 10 == 0:
-            print(
-                f"Episode {episode + 1}/{EPISODES} | "
-                f"Reward: {total_reward:.2f} | "
-                f"Epsilon: {agent.epsilon:.3f}"
-            )
-
-    os.makedirs("training", exist_ok=True)
-    agent.save(Q_TABLE_PATH)
-
-    print(f"\nTraining completed. Q-table saved to {Q_TABLE_PATH}")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train the Smart Traffic Q-learning controller headlessly.")
+    parser.add_argument("--episodes", type=int, default=500)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--duration", type=float, default=EPISODE_LENGTH, help="episode duration in simulated seconds")
+    parser.add_argument("--output", default="training/q_table.json")
+    parser.add_argument("--history", default="training/training_history.csv")
+    parser.add_argument("--snapshots", default="training/snapshots")
+    parser.add_argument("--resume")
+    parser.add_argument("--epsilon", type=float, default=1.0)
+    parser.add_argument("--min-epsilon", type=float, default=0.05)
+    args = parser.parse_args()
+    _, history = train(args.episodes, args.seed, args.duration, args.output, args.history, args.snapshots,
+                       args.resume, args.epsilon, args.min_epsilon)
+    print(f"Completed {args.episodes} episodes; final reward: {history[-1]['reward']:.2f}")
 
 
 if __name__ == "__main__":
-    train()
+    main()

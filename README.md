@@ -105,12 +105,46 @@ python main.py
 ## Run Tests
 
 ```bash
-PYTHONPATH=. python test/test_road.py
-PYTHONPATH=. python test/test_signal.py
-PYTHONPATH=. python test/test_ambulance.py
-PYTHONPATH=. python test/test_traffic.py
-PYTHONPATH=. python test/test_pedestrian.py
+python3 -m unittest discover -s tests -v
 ```
+
+## Reproducible Evaluation
+
+Traffic is generated once from a local seed and fed unchanged to every
+controller. The seven scenarios use an ambulance-free saturated fixed-timer
+calibration of 27.8 vehicles/minute (556 departures in 1,200 simulated
+seconds); rerun this calibration if the simulation physics changes.
+
+```bash
+python3 -m training.evaluate --calibrate
+```
+
+Run ordinary development/tuning evaluations (20 public tuning seeds only):
+
+```bash
+python3 -m training.evaluate --scenario normal --controller all
+python3 -m training.evaluate --scenario all --controller fixed
+```
+
+Results append to `results/tuning.csv`; duplicate controller/configuration,
+scenario, seed, and duration records are not written twice. Training seeds
+(`1000–1099`), tuning seeds (`2000–2019`), and locked test seeds
+(`3000–3049`) are disjoint. There is deliberately no command that runs the
+locked set.
+
+## Visual Debugging and Dashboard
+
+```bash
+# One fixed-timer debug viewer
+python3 -m visualization.dashboard --viewer --scenario normal --seed 42
+
+# Fair fixed-timer vs. Q-learning comparison
+python3 -m visualization.dashboard --scenario normal --seed 42
+```
+
+The dashboard uses a fixed 0.5-second simulation step and a shared arrival
+schedule. Its Results and Learning curve buttons display saved CSV data only;
+they show an empty state until evaluations or training have been run.
 
 ## Project Status
 

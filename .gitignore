@@ -19,6 +19,9 @@ venv/
 results/*.csv
 results/*.json
 results/*.png
+training/q_table.json
+training/training_history.csv
+training/snapshots/
 
 # Temporary files
 *.log

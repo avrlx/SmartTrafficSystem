@@ -1,6 +1,6 @@
 import unittest
 
-from training.scenarios import ROADS, generate_schedule, get_scenario
+from training.scenarios import ROADS, SCENARIO_NAMES, generate_schedule, get_scenario
 
 
 class ScenarioTests(unittest.TestCase):
@@ -21,8 +21,13 @@ class ScenarioTests(unittest.TestCase):
 
     def test_shifting_scenario_changes_rates(self):
         scenario = get_scenario("shifting", duration_s=1200)
-        self.assertEqual(scenario._rates_at(0), {"N": 14, "S": 14, "E": 3, "W": 3})
-        self.assertEqual(scenario._rates_at(700), {"N": 3, "S": 3, "E": 14, "W": 14})
+        self.assertGreater(scenario._rates_at(0)["N"], scenario._rates_at(0)["E"])
+        self.assertGreater(scenario._rates_at(700)["E"], scenario._rates_at(700)["N"])
+
+    def test_all_required_scenarios_exist_and_surge_is_higher(self):
+        self.assertEqual(len(SCENARIO_NAMES), 7)
+        surge = get_scenario("surge")
+        self.assertGreater(sum(surge._rates_at(surge.surge_start_s).values()), sum(surge.rates_vpm.values()))
 
     def test_unknown_scenario_raises(self):
         with self.assertRaises(ValueError):

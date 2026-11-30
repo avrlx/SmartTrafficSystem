@@ -1,142 +1,143 @@
+"""Small, deterministic tabular Q-learning controller."""
+from __future__ import annotations
+
+import json
+from math import isfinite
+from pathlib import Path
 import random
+from typing import Mapping
 
 
 class QLearningController:
+    """Choose the next eligible green axis using a 50-state Q-table."""
+
     ACTIONS = ("NS", "EW")
+    STATE_ENCODING = "ns_queue_level,ew_queue_level,current_green(0=NS,1=EW)"
+    QUEUE_BOUNDARIES = (1, 4, 8, 13)
+    FORMAT_VERSION = 1
 
-    def __init__(
-        self,
-        learning_rate=0.1,
-        discount_factor=0.9,
-        epsilon=1.0,
-        min_epsilon=0.05,
-    ):
-        self.alpha = learning_rate
-        self.gamma = discount_factor
-        self.epsilon = epsilon
-        self.min_epsilon = min_epsilon
+    def __init__(self, learning_rate: float = 0.1, discount_factor: float = 0.9,
+                 epsilon: float = 1.0, min_epsilon: float = 0.05, seed: int | None = None):
+        if not 0 < learning_rate <= 1 or not 0 <= discount_factor <= 1:
+            raise ValueError("learning_rate must be in (0, 1] and discount_factor in [0, 1]")
+        if not 0 <= min_epsilon <= 1 or not 0 <= epsilon <= 1:
+            raise ValueError("epsilon values must be in [0, 1]")
+        self.alpha = float(learning_rate)
+        self.gamma = float(discount_factor)
+        self.epsilon = float(epsilon)
+        self.initial_epsilon = 1.0 if epsilon == 0 else float(epsilon)
+        self.min_epsilon = float(min_epsilon)
+        self.rng = random.Random(seed)
+        self.q_table: dict[tuple[int, int, int], dict[str, float]] = {}
+        self.state_visits: dict[tuple[int, int, int], int] = {}
 
-        # 5 NS queue levels × 5 EW queue levels × 2 green axes = 50 states
-        self.q_table = {}
-
-    @staticmethod
-    def queue_level(queue):
-        if queue <= 1:
+    @classmethod
+    def queue_level(cls, queue: object) -> int:
+        """Map queues to 0: 0--1, 1: 2--4, 2: 5--8, 3: 9--13, 4: 14+."""
+        try:
+            value = float(queue)
+        except (TypeError, ValueError):
             return 0
-        elif queue <= 4:
-            return 1
-        elif queue <= 8:
-            return 2
-        elif queue <= 13:
-            return 3
-        else:
-            return 4
+        if not isfinite(value) or value <= 1:
+            return 0
+        for level, boundary in enumerate(cls.QUEUE_BOUNDARIES[1:], start=1):
+            if value <= boundary:
+                return level
+        return 4
 
-    def get_state(self, state):
-        ns_level = self.queue_level(state["ns_queue"])
-        ew_level = self.queue_level(state["ew_queue"])
-
-        current_green = state["current_green"]
-
+    def get_state(self, state: Mapping[str, object]) -> tuple[int, int, int]:
+        """Encode a simulation state. Missing queue data is treated as empty."""
+        if not isinstance(state, Mapping):
+            raise ValueError("state must be a mapping")
+        current_green = state.get("current_green", state.get("green_axis", "NS"))
         if current_green not in self.ACTIONS:
             raise ValueError("current_green must be NS or EW")
+        return (self.queue_level(state.get("ns_queue", 0)), self.queue_level(state.get("ew_queue", 0)),
+                0 if current_green == "NS" else 1)
 
-        green_index = 0 if current_green == "NS" else 1
+    def _get_q_values(self, encoded_state: tuple[int, int, int]) -> dict[str, float]:
+        return self.q_table.setdefault(encoded_state, {action: 0.0 for action in self.ACTIONS})
 
-        return (ns_level, ew_level, green_index)
-
-    def _get_q_values(self, encoded_state):
-        if encoded_state not in self.q_table:
-            self.q_table[encoded_state] = {
-                action: 0.0 for action in self.ACTIONS
-            }
-
-        return self.q_table[encoded_state]
-
-    def choose_next_axis(self, state, explore=True):
-        encoded_state = self.get_state(state)
+    def choose_next_axis(self, state: Mapping[str, object], explore: bool = True) -> str:
+        """Return an epsilon-greedy action; tied greedy values prefer NS."""
+        try:
+            encoded_state = self.get_state(state)
+        except ValueError:
+            return "NS"
         q_values = self._get_q_values(encoded_state)
+        self.state_visits[encoded_state] = self.state_visits.get(encoded_state, 0) + 1
+        if explore and self.rng.random() < self.epsilon:
+            return self.rng.choice(self.ACTIONS)
+        return max(self.ACTIONS, key=lambda action: (q_values[action], -self.ACTIONS.index(action)))
 
-        # Exploration: try a random action
-        if explore and random.random() < self.epsilon:
-            return random.choice(self.ACTIONS)
-
-        # Exploitation: choose the action with the highest Q-value
-        max_value = max(q_values.values())
-
-        best_actions = [
-            action for action, value in q_values.items()
-            if value == max_value
-        ]
-
-        # Random tie-breaking
-        return random.choice(best_actions)
-
-    def update(self, state, action, reward, next_state):
+    def update(self, state: Mapping[str, object], action: str, reward: float,
+               next_state: Mapping[str, object] | None = None, terminal: bool = False) -> bool:
+        """Apply a Q-learning update, returning False when supplied data is unusable."""
         if action not in self.ACTIONS:
             raise ValueError("Action must be NS or EW")
-
-        current_encoded = self.get_state(state)
-        next_encoded = self.get_state(next_state)
-
+        try:
+            reward = float(reward)
+            current_encoded = self.get_state(state)
+            next_encoded = self.get_state(next_state) if not terminal else None
+        except (TypeError, ValueError):
+            return False
+        if not isfinite(reward):
+            return False
         current_q = self._get_q_values(current_encoded)
-        next_q = self._get_q_values(next_encoded)
+        best_next_value = 0.0 if terminal else max(self._get_q_values(next_encoded).values())
+        current_q[action] += self.alpha * (reward + self.gamma * best_next_value - current_q[action])
+        return True
 
-        old_value = current_q[action]
-        best_next_value = max(next_q.values())
+    def decay_epsilon(self, progress: float) -> float:
+        """Linearly decay epsilon to its floor during the first 70% of training."""
+        fraction = min(max(0.0, min(1.0, float(progress))) / 0.70, 1.0)
+        self.epsilon = self.initial_epsilon - fraction * (self.initial_epsilon - self.min_epsilon)
+        return self.epsilon
 
-        # Q-learning update
-        new_value = old_value + self.alpha * (
-            reward + self.gamma * best_next_value - old_value
-        )
-
-        current_q[action] = new_value
-
-    def decay_epsilon(self, progress):
-        """
-        progress ranges from 0.0 to 1.0.
-        Exploration decays during the first 70% of training.
-        """
-
-        progress = max(0.0, min(1.0, progress))
-        decay_end = 0.70
-
-        if progress >= decay_end:
-            self.epsilon = self.min_epsilon
-            return
-
-        fraction = progress / decay_end
-
-        self.epsilon = (
-            1.0 - fraction * (1.0 - self.min_epsilon)
-        )
-
-    def reset_table(self):
+    def reset_table(self) -> None:
         self.q_table.clear()
+        self.state_visits.clear()
 
-    def save(self, filepath="q_table.json"):
-        import json
+    def save(self, filepath: str | Path = "q_table.json") -> None:
+        """Save a validated, human-readable Q-table and compatible metadata."""
+        path = Path(filepath)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        table = {",".join(map(str, state)): {action: values[action] for action in self.ACTIONS}
+                 for state, values in sorted(self.q_table.items())}
+        data = {"format_version": self.FORMAT_VERSION, "state_encoding": self.STATE_ENCODING,
+                "actions": list(self.ACTIONS),
+                "parameters": {"learning_rate": self.alpha, "discount_factor": self.gamma,
+                               "epsilon": self.epsilon, "min_epsilon": self.min_epsilon}, "q_table": table}
+        with path.open("w", encoding="utf-8") as file:
+            json.dump(data, file, indent=2, sort_keys=True)
 
-        data = {
-            f"{ns},{ew},{green}": values
-            for (ns, ew, green), values in self.q_table.items()
-        }
-
-        with open(filepath, "w") as file:
-            json.dump(data, file, indent=2)
-
-    def load(self, filepath="q_table.json"):
-        import json
-
-        with open(filepath, "r") as file:
-            data = json.load(file)
-
-        self.q_table = {}
-
-        for key, values in data.items():
-            state = tuple(map(int, key.split(",")))
-
-            self.q_table[state] = {
-                action: float(value)
-                for action, value in values.items()
-            }
+    def load(self, filepath: str | Path = "q_table.json") -> None:
+        """Load a compatible table atomically; bad files leave this agent unchanged."""
+        try:
+            with Path(filepath).open(encoding="utf-8") as file:
+                data = json.load(file)
+            if not isinstance(data, dict):
+                raise ValueError("Q-table file must contain an object")
+            table = data.get("q_table", data)  # Legacy plain-table format remains readable.
+            if "q_table" in data and (data.get("format_version") != self.FORMAT_VERSION
+                                      or data.get("state_encoding") != self.STATE_ENCODING
+                                      or data.get("actions") != list(self.ACTIONS)):
+                raise ValueError("incompatible Q-table metadata")
+            if not isinstance(table, dict):
+                raise ValueError("q_table must be an object")
+            parsed: dict[tuple[int, int, int], dict[str, float]] = {}
+            for key, values in table.items():
+                try:
+                    state = tuple(int(value) for value in key.split(","))
+                except (AttributeError, ValueError) as error:
+                    raise ValueError("invalid Q-table state key") from error
+                if len(state) != 3 or not all(0 <= value <= 4 for value in state[:2]) or state[2] not in (0, 1):
+                    raise ValueError("invalid Q-table state")
+                if not isinstance(values, dict) or set(values) != set(self.ACTIONS):
+                    raise ValueError("invalid Q-table actions")
+                parsed[state] = {action: float(values[action]) for action in self.ACTIONS}
+                if not all(isfinite(value) for value in parsed[state].values()):
+                    raise ValueError("Q-table values must be finite")
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as error:
+            raise ValueError(f"could not load Q-table: {error}") from error
+        self.q_table = parsed

@@ -1,22 +1,26 @@
-"""Deterministic traffic scenario and arrival-schedule generator.
+"""Seeded, precomputed traffic schedules for fair controller evaluation.
 
-Rates are vehicles/minute/road. These are provisional starter rates; calibrate
-against the simulated capacity before using them for official evaluation.
-
-Only Python standard-library modules are used.
+Road keys deliberately retain the compact ``N/S/E/W`` form used by the
+original scenario API. ``TrafficSimulation`` accepts both those keys and its
+public ``North/South/East/West`` names.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 import random
-from typing import Dict, Iterable, List, Tuple
+from typing import Mapping
+
+from config import AMBULANCE_PROBABILITY, TIME_STEP
 
 ROADS = ("N", "S", "E", "W")
+SCENARIO_NAMES = ("low", "normal", "heavy", "ns-heavy", "ew-heavy", "shifting", "surge")
+# Measured 30 Nov 2026: fixed-timer, ambulance-free saturated 1,200 s run =
+# 556 departures = 27.8 vehicles/minute. Re-run calibration if physics changes.
+CALIBRATED_CAPACITY_VPM = 27.8
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class Arrival:
-    """One vehicle scheduled to enter a road."""
     time_s: float
     road: str
     is_ambulance: bool = False
@@ -24,134 +28,80 @@ class Arrival:
 
 @dataclass(frozen=True)
 class Scenario:
-    """Scenario description with per-road arrival rates in vehicles/minute."""
     name: str
-    rates_vpm: Dict[str, float]
-    duration_s: int = 1200
-    time_step_s: float = 0.5
-    change_at_s: int | None = None
-    rates_after_vpm: Dict[str, float] | None = None
-    surge_start_s: int | None = None
-    surge_end_s: int | None = None
-    surge_rates_vpm: Dict[str, float] | None = None
+    rates_vpm: Mapping[str, float]
+    duration_s: float = 1200
+    time_step_s: float = TIME_STEP
+    change_at_s: float | None = None
+    rates_after_vpm: Mapping[str, float] | None = None
+    surge_start_s: float | None = None
+    surge_end_s: float | None = None
+    surge_rates_vpm: Mapping[str, float] | None = None
+    ambulance_probability: float = AMBULANCE_PROBABILITY
 
-    def _rates_at(self, time_s: float) -> Dict[str, float]:
-        if (
-            self.change_at_s is not None
-            and self.rates_after_vpm is not None
-            and time_s >= self.change_at_s
-        ):
-            rates = self.rates_after_vpm
-        else:
-            rates = self.rates_vpm
+    def __post_init__(self):
+        if self.duration_s <= 0 or self.time_step_s <= 0:
+            raise ValueError("duration_s and time_step_s must be positive")
+        if not 0 <= self.ambulance_probability <= 1:
+            raise ValueError("ambulance_probability must be between zero and one")
+        for rates in (self.rates_vpm, self.rates_after_vpm, self.surge_rates_vpm):
+            if rates is not None and (set(rates) - set(ROADS) or any(float(v) < 0 for v in rates.values())):
+                raise ValueError("rates must be non-negative and use N, S, E, W")
 
-        if (
-            self.surge_start_s is not None
-            and self.surge_end_s is not None
-            and self.surge_rates_vpm is not None
-            and self.surge_start_s <= time_s < self.surge_end_s
-        ):
+    def _rates_at(self, time_s: float) -> Mapping[str, float]:
+        rates = self.rates_after_vpm if self.change_at_s is not None and self.rates_after_vpm and time_s >= self.change_at_s else self.rates_vpm
+        if self.surge_start_s is not None and self.surge_end_s is not None and self.surge_rates_vpm and self.surge_start_s <= time_s < self.surge_end_s:
             rates = self.surge_rates_vpm
-
         return rates
 
-    def generate_schedule(self, seed: int) -> List[Arrival]:
-        """Generate a deterministic schedule using Bernoulli arrivals.
-
-        A separate schedule should be generated once and reused for every
-        controller in a fair comparison.
-        """
-        rng = random.Random(seed)
-        schedule: List[Arrival] = []
-        steps = int(self.duration_s / self.time_step_s)
-
-        for step in range(steps):
-            time_s = step * self.time_step_s
-            rates = self._rates_at(time_s)
+    def generate_schedule(self, seed: int) -> list[Arrival]:
+        """Return all arrivals before simulation begins; no controller sees it."""
+        rng, schedule = random.Random(seed), []
+        for step in range(round(self.duration_s / self.time_step_s)):
+            time_s, rates = step * self.time_step_s, self._rates_at(step * self.time_step_s)
             for road in ROADS:
-                rate = max(0.0, float(rates.get(road, 0.0)))
-                probability = min(1.0, rate * self.time_step_s / 60.0)
-                if rng.random() < probability:
-                    schedule.append(Arrival(time_s=time_s, road=road))
-
+                if rng.random() < min(1.0, float(rates.get(road, 0)) * self.time_step_s / 60):
+                    schedule.append(Arrival(time_s, road, rng.random() < self.ambulance_probability))
         return schedule
 
 
-def _balanced(rate: float) -> Dict[str, float]:
-    return {road: rate for road in ROADS}
+def _balanced(total_vpm: float) -> dict[str, float]:
+    return {road: total_vpm / 4 for road in ROADS}
 
 
-def get_scenario(
-    name: str,
-    duration_s: int = 1200,
-    time_step_s: float = 0.5,
-) -> Scenario:
-    """Return one of the seven project's named scenarios.
-
-    Provisional values: low=3, normal=8, heavy=14 vehicles/minute/road.
-    These must be calibrated against the implemented simulation's capacity.
-    """
-    name = name.strip().lower().replace("_", "-")
-
-    if name == "low":
-        return Scenario("Low balanced", _balanced(3), duration_s, time_step_s)
-    if name == "normal":
-        return Scenario("Normal balanced", _balanced(8), duration_s, time_step_s)
-    if name == "heavy":
-        return Scenario("Heavy balanced", _balanced(14), duration_s, time_step_s)
-    if name in ("ns-heavy", "north-south-heavy"):
-        return Scenario(
-            "NS-heavy",
-            {"N": 14, "S": 14, "E": 3, "W": 3},
-            duration_s,
-            time_step_s,
-        )
-    if name in ("ew-heavy", "east-west-heavy"):
-        return Scenario(
-            "EW-heavy",
-            {"N": 3, "S": 3, "E": 14, "W": 14},
-            duration_s,
-            time_step_s,
-        )
-    if name == "shifting":
-        return Scenario(
-            "Shifting",
-            {"N": 14, "S": 14, "E": 3, "W": 3},
-            duration_s,
-            time_step_s,
-            change_at_s=duration_s // 2,
-            rates_after_vpm={"N": 3, "S": 3, "E": 14, "W": 14},
-        )
-    if name == "surge":
-        surge_start = duration_s // 3
-        surge_end = min(duration_s, surge_start + duration_s // 4)
-        return Scenario(
-            "Surge",
-            _balanced(8),
-            duration_s,
-            time_step_s,
-            surge_start_s=surge_start,
-            surge_end_s=surge_end,
-            surge_rates_vpm=_balanced(18),
-        )
-
-    raise ValueError(
-        f"Unknown scenario {name!r}. Choose low, normal, heavy, ns-heavy, "
-        "ew-heavy, shifting, or surge."
-    )
+def _uneven(busy_axis: str, capacity_vpm: float) -> dict[str, float]:
+    busy, quiet = capacity_vpm * 0.80 / 2, capacity_vpm * 0.20 / 2
+    return {road: busy if road in busy_axis else quiet for road in ROADS}
 
 
-def generate_schedule(
-    scenario_name: str,
-    seed: int,
-    duration_s: int = 1200,
-    time_step_s: float = 0.5,
-) -> List[Arrival]:
-    """Convenience function for callers that want a named scenario."""
-    return get_scenario(scenario_name, duration_s, time_step_s).generate_schedule(seed)
+def get_scenario(name: str, duration_s: float = 1200, time_step_s: float = TIME_STEP,
+                 *, capacity_vpm: float = CALIBRATED_CAPACITY_VPM,
+                 ambulance_probability: float = AMBULANCE_PROBABILITY) -> Scenario:
+    """Build a named scenario from the measured total-junction capacity."""
+    key = name.strip().lower().replace("_", "-").replace(" ", "-")
+    if capacity_vpm <= 0:
+        raise ValueError("capacity_vpm must be positive")
+    common = {"duration_s": duration_s, "time_step_s": time_step_s, "ambulance_probability": ambulance_probability}
+    if key in ("low", "low-balanced"):
+        return Scenario("Low balanced", _balanced(capacity_vpm * .20), **common)
+    if key in ("normal", "normal-balanced", "rush-hour"):
+        return Scenario("Normal balanced", _balanced(capacity_vpm * .45), **common)
+    if key in ("heavy", "heavy-balanced"):
+        return Scenario("Heavy balanced", _balanced(capacity_vpm * .85), **common)
+    if key in ("ns-heavy", "north-south-heavy"):
+        return Scenario("NS-heavy", _uneven("NS", capacity_vpm), **common)
+    if key in ("ew-heavy", "east-west-heavy"):
+        return Scenario("EW-heavy", _uneven("EW", capacity_vpm), **common)
+    if key == "shifting":
+        return Scenario("Shifting", _uneven("NS", capacity_vpm), change_at_s=duration_s / 2,
+                        rates_after_vpm=_uneven("EW", capacity_vpm), **common)
+    if key == "surge":
+        start, end = duration_s / 3, duration_s * 7 / 12
+        return Scenario("Surge", _balanced(capacity_vpm * .45), surge_start_s=start, surge_end_s=end,
+                        surge_rates_vpm=_balanced(capacity_vpm * .85), **common)
+    raise ValueError(f"Unknown scenario {name!r}. Choose {', '.join(SCENARIO_NAMES)}.")
 
 
-if __name__ == "__main__":
-    schedule = generate_schedule("ns-heavy", seed=7)
-    print(f"Generated {len(schedule)} arrivals")
-    print(schedule[:10])
+def generate_schedule(scenario_name: str, seed: int, duration_s: float = 1200,
+                      time_step_s: float = TIME_STEP, **kwargs) -> list[Arrival]:
+    return get_scenario(scenario_name, duration_s, time_step_s, **kwargs).generate_schedule(seed)

@@ -1,4 +1,1 @@
-# Core simulation uses Python standard library only.
-# Optional visualization dependencies can be added later.
-
-numpy
+# Core simulation, evaluation, and Tkinter visualization use the standard library.

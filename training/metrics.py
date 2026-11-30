@@ -18,6 +18,7 @@ class EpisodeMetrics:
     average_wait_s: float
     worst_wait_s: float
     percentile_95_wait_s: float
+    vehicles_passed_per_hour: float
     average_queue: float
     switches_per_hour: float
     ambulance_delays_s: tuple[float, ...]
@@ -97,6 +98,7 @@ class MetricsCollector:
         average_wait = sum(waits) / n_arrived if n_arrived else 0.0
         worst_wait = max(waits, default=0.0)
         p95_wait = percentile(waits, 95)
+        passed_per_hour = n_passed * 3600.0 / self.duration_s
         average_queue = (
             sum(self._queue_samples) / len(self._queue_samples)
             if self._queue_samples else 0.0
@@ -118,6 +120,7 @@ class MetricsCollector:
             average_wait_s=average_wait,
             worst_wait_s=worst_wait,
             percentile_95_wait_s=p95_wait,
+            vehicles_passed_per_hour=passed_per_hour,
             average_queue=average_queue,
             switches_per_hour=switches_per_hour,
             ambulance_delays_s=ambulance_delays,

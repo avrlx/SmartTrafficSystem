@@ -15,7 +15,7 @@ from simulation.signal import Phase, TrafficSignal
 class TrafficSimulation:
     """Seeded, headless four-road traffic simulation."""
 
-    def __init__(self, seed=0, arrival_probabilities=None, signal=None):
+    def __init__(self, seed=0, arrival_probabilities=None, signal=None, arrival_schedule=None):
         self.rng = random.Random(seed)
         self.seed = seed
         self.roads = {name: Road(name) for name in ROADS}
@@ -29,6 +29,28 @@ class TrafficSimulation:
             self.arrival_probabilities.update(arrival_probabilities)
         if any(not 0 <= probability <= 1 for probability in self.arrival_probabilities.values()):
             raise ValueError("arrival probabilities must be between zero and one")
+
+        # A precomputed schedule makes controller comparisons fair: it replaces
+        # random generation rather than consuming a second random stream.
+        aliases = {"N": "North", "S": "South", "E": "East", "W": "West"}
+        self._uses_schedule = arrival_schedule is not None
+        self._arrival_schedule = []
+        if arrival_schedule is not None:
+            for item in arrival_schedule:
+                try:
+                    time_s, road = float(item.time_s), item.road
+                    ambulance = bool(item.is_ambulance)
+                except AttributeError:
+                    time_s, road, *rest = item
+                    ambulance = bool(rest[0]) if rest else False
+                road = aliases.get(road, road)
+                if road not in self.roads or time_s < 0:
+                    raise ValueError("schedule contains an invalid arrival")
+                self._arrival_schedule.append((time_s, road, ambulance))
+            self._arrival_schedule.sort(key=lambda event: event[0])
+        self._schedule_index = 0
+        self.last_arrivals = []
+        self.last_departed = []
 
         self.time = 0.0
         self.next_vehicle_id = 1
@@ -65,6 +87,13 @@ class TrafficSimulation:
             if self.rng.random() < self.arrival_probabilities[road]:
                 self.spawn(road, ambulance=self.rng.random() < AMBULANCE_PROBABILITY)
 
+    def _spawn_scheduled(self):
+        while (self._schedule_index < len(self._arrival_schedule)
+               and self._arrival_schedule[self._schedule_index][0] <= self.time + 1e-9):
+            _, road, ambulance = self._arrival_schedule[self._schedule_index]
+            self.last_arrivals.append(self.spawn(road, ambulance=ambulance))
+            self._schedule_index += 1
+
     def axis_queue(self, axis):
         if axis not in AXIS_ROADS:
             raise ValueError("axis must be NS or EW")
@@ -89,10 +118,16 @@ class TrafficSimulation:
         return self.signal.green_axis if self.signal.green_axis in axes else axes[0]
 
     def step(self, requested_axis=None):
-        self._spawn_random()
+        self.last_arrivals = []
+        self.last_departed = []
+        if self._uses_schedule:
+            self._spawn_scheduled()
+        else:
+            self._spawn_random()
         green_axis = self.signal.vehicle_green_axis()
         for road_name, road in self.roads.items():
             departed = road.update(TIME_STEP, green=road_name in AXIS_ROADS.get(green_axis, ()))
+            self.last_departed.extend(departed)
             self.total_vehicles_passed += len(departed)
             self.total_ambulances_passed += sum(vehicle.is_ambulance for vehicle in departed)
             for vehicle in departed:
