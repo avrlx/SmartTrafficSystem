@@ -115,6 +115,10 @@ class Road:
                 if not can_clear_stop_line:
                     target_speed = 0.0
                     position_limit = min(position_limit, 0.0) if position_limit is not None else 0.0
+            elif not green:
+                # The front bumper already reached the line under green; it is
+                # committed to clearing rather than stopping instantaneously.
+                can_clear_stop_line = True
 
             if target_speed >= old_speed:
                 new_speed = min(target_speed, old_speed + ACCELERATION * dt)

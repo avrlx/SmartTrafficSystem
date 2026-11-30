@@ -64,7 +64,9 @@ class QLearningController:
             encoded_state = self.get_state(state)
         except ValueError:
             return "NS"
-        q_values = self._get_q_values(encoded_state)
+        q_values = self._get_q_values(encoded_state) if explore else self.q_table.get(
+            encoded_state, {action: 0.0 for action in self.ACTIONS}
+        )
         self.state_visits[encoded_state] = self.state_visits.get(encoded_state, 0) + 1
         if explore and self.rng.random() < self.epsilon:
             return self.rng.choice(self.ACTIONS)

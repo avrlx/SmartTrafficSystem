@@ -32,7 +32,7 @@ class QLearningTests(unittest.TestCase):
             "current_green": "NS"
         }
 
-        self.agent.choose_next_axis(state, explore=False)
+        self.agent.choose_next_axis(state, explore=True)
 
         encoded = self.agent.get_state(state)
 
@@ -43,6 +43,11 @@ class QLearningTests(unittest.TestCase):
         self.assertEqual(
             self.agent.q_table[encoded]["EW"], 0.0
         )
+
+    def test_greedy_evaluation_does_not_mutate_the_q_table(self):
+        state = {"ns_queue": 2, "ew_queue": 3, "current_green": "NS"}
+        self.agent.choose_next_axis(state, explore=False)
+        self.assertEqual(self.agent.q_table, {})
 
     def test_q_update(self):
         state = {

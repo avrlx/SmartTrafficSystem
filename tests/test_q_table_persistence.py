@@ -40,6 +40,7 @@ class QTablePersistenceTests(unittest.TestCase):
                 new_agent.q_table[encoded_state]["EW"],
                 -3.0,
             )
+            self.assertEqual(new_agent.choose_next_axis(state, explore=False), "NS")
 
         finally:
             if os.path.exists(filepath):

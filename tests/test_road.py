@@ -1,6 +1,6 @@
 import unittest
 
-from config import ACCELERATION, CAR_LENGTH, MIN_GAP, TIME_STEP
+from config import ACCELERATION, BRAKING, CAR_LENGTH, MAX_SPEED, MIN_GAP, TIME_STEP
 from simulation.road import Road, Vehicle
 
 
@@ -38,6 +38,14 @@ class RoadTests(unittest.TestCase):
         road.add_vehicle(vehicle)
         road.update(TIME_STEP, green=False)
         self.assertGreater(vehicle.position, 0)
+
+    def test_vehicle_at_stop_line_does_not_stop_instantly_on_yellow(self):
+        road = Road("North")
+        vehicle = Vehicle(1, "North", position=0, speed=MAX_SPEED)
+        road.add_vehicle(vehicle)
+        road.update(TIME_STEP, green=False)
+        self.assertGreater(vehicle.position, 0)
+        self.assertGreaterEqual(vehicle.speed, MAX_SPEED - BRAKING * TIME_STEP)
 
     def test_followers_never_overlap(self):
         road = Road("North")

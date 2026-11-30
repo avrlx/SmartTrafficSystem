@@ -22,6 +22,8 @@ from training.scenarios import Arrival, SCENARIO_NAMES, Scenario, get_scenario
 TRAINING_SEEDS = tuple(range(1000, 1100))
 TUNING_SEEDS = tuple(range(2000, 2020))
 LOCKED_TEST_SEEDS = tuple(range(3000, 3050))
+# Changes to vehicle motion invalidate comparisons with older simulation runs.
+SIMULATION_REVISION = "v2.1-stop-line-clearance"
 
 
 @dataclass(frozen=True)
@@ -45,10 +47,11 @@ class EvaluationResult:
 
 
 def controller_version(controller: object) -> str:
-    """A compact, reproducible controller configuration without its learned table."""
+    """A compact, reproducible controller and simulation configuration."""
     values = {key: value for key, value in vars(controller).items()
               if key not in {"rng", "q_table", "state_visits", "smart_rule"}
               and isinstance(value, (str, int, float, bool, type(None)))}
+    values["simulation_revision"] = SIMULATION_REVISION
     if hasattr(controller, "smart_rule"):
         values["margin"] = controller.smart_rule.margin
     if isinstance(controller, QLearningController):
@@ -174,7 +177,7 @@ CONTROLLERS["q-learning"] = q_learning_controller
 
 
 def evaluate_tuning(scenarios: Iterable[str] = ("low", "normal", "heavy", "ns-heavy", "ew-heavy", "shifting", "surge"),
-                    controllers: Iterable[str] = CONTROLLERS, output: str | Path = "results/tuning.csv") -> list[EvaluationResult]:
+                    controllers: Iterable[str] = CONTROLLERS, output: str | Path = "results/tuning_v2_1.csv") -> list[EvaluationResult]:
     """Evaluate all baseline controllers on exactly the 20 public tuning seeds."""
     results = []
     for name in controllers:
@@ -188,7 +191,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run reproducible tuning evaluations (never locked seeds).")
     parser.add_argument("--scenario", choices=("all", *SCENARIO_NAMES), default="normal")
     parser.add_argument("--controller", choices=("all", *CONTROLLERS), default="all")
-    parser.add_argument("--output", default="results/tuning.csv")
+    parser.add_argument("--output", default="results/tuning_v2_1.csv")
     parser.add_argument("--calibrate", action="store_true", help="print the ambulance-free saturated capacity and exit")
     args = parser.parse_args()
     if args.calibrate:

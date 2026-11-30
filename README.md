@@ -149,7 +149,7 @@ python3 -m training.evaluate --scenario normal --controller all
 python3 -m training.evaluate --scenario all --controller fixed
 ```
 
-Results append to `results/tuning.csv`; duplicate controller/configuration,
+Results append to `results/tuning_v2_1.csv`; duplicate controller/configuration,
 scenario, seed, and duration records are not written twice. Training seeds
 (`1000–1099`), tuning seeds (`2000–2019`), and locked test seeds
 (`3000–3049`) are disjoint. There is deliberately no command that runs the
@@ -185,7 +185,8 @@ they show an empty state until evaluations or training have been run.
 
 ## Reproducing and Interpreting Results
 
-Use the same scenario name, seed, duration, and controller configuration to
+Use the same scenario name, seed, duration, controller configuration, and
+simulation revision to
 reproduce an evaluation exactly. Evaluation records include all of these
 values, plus average/worst/95th-percentile wait, throughput, unfinished
 vehicles, queue length, switch rate, and ambulance delay. See
@@ -203,7 +204,8 @@ frozen.
   distribution, then rerun the dashboard command.
 - If the dashboard reports a missing Q-table, run the training command above
   or proceed with its clearly labelled untrained fallback.
-- If a result chart is empty, run a tuning evaluation first; charts never use
+- If a result chart is empty, run a tuning evaluation first; charts read
+  `results/tuning_v2_1.csv` and never use
   placeholder data.
 - If an existing result is not appended, it is a duplicate of the same
   controller/configuration, scenario, seed, and duration.

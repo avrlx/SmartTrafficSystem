@@ -21,13 +21,21 @@ the baselines.
 
 ## Results summary
 
-The public tuning evaluation ran all seven scenarios across 20 public seeds:
+The historical public tuning evaluation ran all seven scenarios across 20 public seeds:
 700 saved records. Mean wait / ambulance delay in seconds were Fixed Timer
 41.45 / 14.55, Tuned Timer 41.45 / 14.55, Smart Rule 33.67 / 8.32, Smart Rule
 + Ambulance Override 33.97 / 8.30, and the current 50-episode Q-table 42.05 /
-11.68. These are real tuning aggregates from `results/tuning.csv`, not locked
+11.68. These are historical tuning aggregates from `results/tuning.csv`,
+generated before simulation revision `v2.1-stop-line-clearance`, not locked
 test results. The learned policy should therefore be presented as an
 inspectable prototype, not as the strongest controller in the current model.
+
+After the `v2.1-stop-line-clearance` correction, the full public matrix was
+rerun: seven scenarios × 20 public seeds × five controllers = 700 records.
+Mean wait / ambulance delay in seconds were Fixed Timer 39.00 / 14.46, Tuned
+Timer 39.00 / 14.46, Smart Rule 31.06 / 7.76, Smart Rule + Ambulance Override
+31.63 / 7.89, and Q-learning 40.07 / 11.31. These are current public tuning
+results, not locked-test results.
 
 ## 60-second pitch
 

@@ -8,7 +8,7 @@ from pathlib import Path
 METRICS = ("average_wait_s", "vehicles_passed_per_hour", "average_ambulance_delay_s")
 
 
-def load_results(path="results/tuning.csv"):
+def load_results(path="results/tuning_v2_1.csv"):
     path = Path(path)
     if not path.exists():
         return []
@@ -16,7 +16,7 @@ def load_results(path="results/tuning.csv"):
         return list(csv.DictReader(file))
 
 
-def open_results_window(parent, path="results/tuning.csv"):
+def open_results_window(parent, path="results/tuning_v2_1.csv"):
     """Render saved data only, or an explicit empty state when none exists."""
     import tkinter as tk
     from tkinter import ttk
