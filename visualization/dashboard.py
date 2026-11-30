@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from config import GREEN_DURATION, TIME_STEP
+from config import GREEN_DURATION, ROADS, TIME_STEP
 from controllers.fixed_timer import FixedTimerController
 from controllers.q_learning import QLearningController
 from simulation.traffic import TrafficSimulation
@@ -108,6 +108,7 @@ class Dashboard:
 
     def __init__(self, root, scenario_name="normal", seed=42):
         self.root, self.seed, self.paused, self.speed = root, seed, False, 1
+        self.manual_ambulance_index = 0
         self.accumulator, self.last_clock = 0.0, time.perf_counter()
         root.title("Smart Traffic Control Center")
         root.minsize(1000, 700)
@@ -214,9 +215,11 @@ class Dashboard:
 
     def spawn_ambulance(self):
         # User-requested event is injected identically into both comparison lanes.
+        road = ROADS[self.manual_ambulance_index % len(ROADS)]
+        self.manual_ambulance_index += 1
         for panel in (self.left, self.right):
-            panel.simulation.spawn("North", ambulance=True)
-        self.message_var.set("Spawned the same North ambulance in both simulations")
+            panel.simulation.spawn(road, ambulance=True)
+        self.message_var.set(f"Spawned the same {road} ambulance in both simulations")
 
     def _step_both(self):
         self.left.step()
@@ -250,7 +253,7 @@ class Dashboard:
             f"North: {state['queues']['North']}  South: {state['queues']['South']}  East: {state['queues']['East']}  West: {state['queues']['West']}   |   "
             f"NS axis: {state['ns_queue']}  EW axis: {state['ew_queue']}  Difference: {queue_difference:+d}\n"
             f"Learning Light {decision}. {reason} {q_detail} Ambulance priority: {state['ambulance_axis'] or 'none'} "
-            f"from {state['ambulance_road'] or 'no active approach'}; waiting {state['ambulance_wait_time']:.1f}s; "
+            f"from {', '.join(state['ambulance_roads']) or 'no active approach'}; waiting {state['ambulance_wait_time']:.1f}s; "
             f"{state['ambulance_priority_status']}. {safety} "
             f"Leader on average waiting time: {leader}."
         ))

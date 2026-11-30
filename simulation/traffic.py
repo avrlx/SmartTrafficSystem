@@ -127,14 +127,18 @@ class TrafficSimulation:
         return max(eligible, key=lambda axis: waits[axis]) if eligible else None
 
     def detected_ambulance_axis(self):
-        axes = [
-            axis
-            for axis, roads in AXIS_ROADS.items()
-            if any(vehicle.is_ambulance for road in roads for vehicle in self.roads[road].all_vehicles())
-        ]
+        axes = self.detected_ambulance_axes()
         if not axes:
             return None
         return self.signal.green_axis if self.signal.green_axis in axes else axes[0]
+
+    def detected_ambulance_axes(self):
+        """All incoming axes with emergency vehicles, in deterministic order."""
+        return tuple(
+            axis
+            for axis, roads in AXIS_ROADS.items()
+            if any(vehicle.is_ambulance for road in roads for vehicle in self.roads[road].all_vehicles())
+        )
 
     def active_ambulance(self):
         """Return the nearest incoming ambulance, if any, for live status."""
@@ -200,6 +204,10 @@ class TrafficSimulation:
         green_axis = self.signal.vehicle_green_axis()
         ambulance = self.active_ambulance()
         ambulance_axis = self.detected_ambulance_axis()
+        ambulance_axes = self.detected_ambulance_axes()
+        ambulance_roads = tuple(
+            road for road in ROADS if any(vehicle.is_ambulance for vehicle in self.roads[road].all_vehicles())
+        )
         return {
             "time": self.time,
             "phase": self.signal.phase.value,
@@ -216,7 +224,9 @@ class TrafficSimulation:
             "phase_remaining": self.signal.remaining_time,
             "countdown_seconds": self.signal.countdown_seconds,
             "ambulance_axis": ambulance_axis,
+            "ambulance_axes": ambulance_axes,
             "ambulance_road": ambulance.road if ambulance else None,
+            "ambulance_roads": ambulance_roads,
             "ambulance_wait_time": ambulance.wait_time if ambulance else 0.0,
             "ambulance_priority_status": (
                 "active green" if ambulance_axis == green_axis else "safe clearance requested"

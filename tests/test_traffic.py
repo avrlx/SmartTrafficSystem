@@ -32,6 +32,15 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(state["ambulance_wait_time"], 3.5)
         self.assertEqual(state["countdown_seconds"], 10)
 
+    def test_multiple_ambulance_directions_are_reported_and_served_safely(self):
+        simulation = TrafficSimulation(arrival_probabilities={road: 0.0 for road in ROADS}, ambulance_interval_s=None)
+        simulation.spawn("North", ambulance=True)
+        simulation.spawn("East", ambulance=True)
+        state = simulation.get_state()
+        self.assertEqual(state["ambulance_axes"], ("NS", "EW"))
+        self.assertEqual(state["ambulance_roads"], ("North", "East"))
+        self.assertEqual(state["ambulance_axis"], "NS")
+
     def test_generation_uses_all_roads_and_accounting_never_loses_a_vehicle(self):
         simulation = TrafficSimulation(seed=7, arrival_probabilities={road: 1.0 for road in ROADS})
         simulation.step()
