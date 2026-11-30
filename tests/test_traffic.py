@@ -42,6 +42,32 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(simulation.axis_queue("NS"), 3)
         self.assertTrue(simulation.vehicle_accounting()["valid"])
 
+    def test_crossed_vehicle_remains_visible_in_simulation_transit(self):
+        simulation = TrafficSimulation(seed=1, arrival_probabilities=no_arrivals())
+        vehicle = simulation.spawn("North")
+        vehicle.position, vehicle.speed = -1, 10
+        simulation.step()
+        simulation.step()
+        self.assertEqual(simulation.total_vehicles_passed, 1)
+        self.assertIn(vehicle, simulation.transit_vehicles)
+        self.assertTrue(simulation.vehicle_accounting()["valid"])
+        for _ in range(60):
+            simulation.step()
+        self.assertNotIn(vehicle, simulation.transit_vehicles)
+
+    def test_axis_queue_uses_the_longer_road_and_backlog(self):
+        simulation = TrafficSimulation(seed=1, arrival_probabilities=no_arrivals())
+        for _ in range(2):
+            simulation.spawn("North")
+        for _ in range(4):
+            simulation.spawn("South")
+        for _ in range(3):
+            simulation.spawn("East")
+        simulation.spawn("West")
+        state = simulation.get_state()
+        self.assertEqual(state["ns_queue"], 4)
+        self.assertEqual(state["ew_queue"], 3)
+
     def test_wait_cap_serves_waiting_axis_through_clearance(self):
         simulation = TrafficSimulation(seed=0, arrival_probabilities=no_arrivals())
         vehicle = simulation.spawn("East")

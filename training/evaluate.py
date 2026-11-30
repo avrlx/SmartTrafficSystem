@@ -23,7 +23,7 @@ TRAINING_SEEDS = tuple(range(1000, 1100))
 TUNING_SEEDS = tuple(range(2000, 2020))
 LOCKED_TEST_SEEDS = tuple(range(3000, 3050))
 # Changes to vehicle motion invalidate comparisons with older simulation runs.
-SIMULATION_REVISION = "v2.1-stop-line-clearance"
+SIMULATION_REVISION = "v2.2-q-action-transit"
 
 
 @dataclass(frozen=True)

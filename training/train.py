@@ -9,6 +9,10 @@ from typing import Iterable
 from config import EPISODE_LENGTH, GREEN_DURATION, ROADS, TIME_STEP, VEHICLE_ARRIVAL_RATE_PER_MIN
 from controllers.q_learning import QLearningController
 from simulation.traffic import TrafficSimulation
+from training.scenarios import get_scenario
+
+
+_TRAINING_SCENARIOS = ("normal", "ns-heavy", "ew-heavy", "shifting")
 
 
 def calculate_reward(waiting_vehicle_seconds: float) -> float:
@@ -21,10 +25,15 @@ def _wait_total(simulation: TrafficSimulation) -> float:
     return metrics["average_vehicle_wait"] * metrics["total_vehicles_arrived"]
 
 
-def run_episode(agent: QLearningController, *, seed: int, duration_s: float, explore: bool = True) -> dict[str, float | int]:
+def run_episode(agent: QLearningController, *, seed: int, duration_s: float, explore: bool = True,
+                scenario_name: str | None = None) -> dict[str, float | int]:
     """Run one episode through the real simulation's safe request interface."""
-    probability = VEHICLE_ARRIVAL_RATE_PER_MIN * TIME_STEP / 60.0
-    simulation = TrafficSimulation(seed=seed, arrival_probabilities={road: probability for road in ROADS})
+    if scenario_name is None:
+        probability = VEHICLE_ARRIVAL_RATE_PER_MIN * TIME_STEP / 60.0
+        simulation = TrafficSimulation(seed=seed, arrival_probabilities={road: probability for road in ROADS})
+    else:
+        schedule = get_scenario(scenario_name, duration_s=duration_s).generate_schedule(seed)
+        simulation = TrafficSimulation(seed=seed, arrival_schedule=schedule)
     state, reward_total, decisions, requested_axis = simulation.get_state(), 0.0, 0, None
     steps, block_steps = round(duration_s / TIME_STEP), max(1, round(GREEN_DURATION / TIME_STEP))
     for step in range(steps):
@@ -35,7 +44,9 @@ def run_episode(agent: QLearningController, *, seed: int, duration_s: float, exp
         if (step + 1) % block_steps == 0 or step + 1 == steps:
             state = simulation.get_state()
             reward = calculate_reward(_wait_total(simulation) - start_wait)
-            agent.update(start_state, simulation.signal.green_axis, reward, state, terminal=step + 1 == steps)
+            # Learn the requested action, not the old signal axis retained while
+            # yellow/all-red clearance is in progress.
+            agent.update(start_state, requested_axis, reward, state, terminal=step + 1 == steps)
             reward_total += reward
     metrics = simulation.get_metrics()
     return {"reward": reward_total, "average_wait_s": metrics["average_vehicle_wait"],
@@ -58,7 +69,8 @@ def train(episodes: int = 500, seed: int = 42, duration_s: float = EPISODE_LENGT
         agent.save(snapshot_path / "episode_0.json")
     history: list[dict[str, float | int]] = []
     for episode in range(1, episodes + 1):
-        record = run_episode(agent, seed=seed + episode - 1, duration_s=duration_s)
+        record = run_episode(agent, seed=seed + episode - 1, duration_s=duration_s,
+                             scenario_name=_TRAINING_SCENARIOS[(episode - 1) % len(_TRAINING_SCENARIOS)])
         if epsilon > 0:
             agent.decay_epsilon(episode / episodes)
         record = {"episode": episode, **record, "epsilon": agent.epsilon}

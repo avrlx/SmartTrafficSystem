@@ -7,6 +7,8 @@ from pathlib import Path
 import random
 from typing import Mapping
 
+from controllers.smart_rule import SmartRuleController
+
 
 class QLearningController:
     """Choose the next eligible green axis using a 50-state Q-table."""
@@ -14,7 +16,9 @@ class QLearningController:
     ACTIONS = ("NS", "EW")
     STATE_ENCODING = "ns_queue_level,ew_queue_level,current_green(0=NS,1=EW)"
     QUEUE_BOUNDARIES = (1, 4, 8, 13)
-    FORMAT_VERSION = 1
+    # Version 2 stores values learned against the selected action, rather than
+    # the outgoing green axis retained through signal clearance.
+    FORMAT_VERSION = 2
 
     def __init__(self, learning_rate: float = 0.1, discount_factor: float = 0.9,
                  epsilon: float = 1.0, min_epsilon: float = 0.05, seed: int | None = None):
@@ -30,6 +34,8 @@ class QLearningController:
         self.rng = random.Random(seed)
         self.q_table: dict[tuple[int, int, int], dict[str, float]] = {}
         self.state_visits: dict[tuple[int, int, int], int] = {}
+        self.fallback = SmartRuleController()
+        self.last_decision_source = "uninitialized"
 
     @classmethod
     def queue_level(cls, queue: object) -> int:
@@ -63,14 +69,28 @@ class QLearningController:
         try:
             encoded_state = self.get_state(state)
         except ValueError:
+            self.last_decision_source = "invalid-state fallback"
             return "NS"
-        q_values = self._get_q_values(encoded_state) if explore else self.q_table.get(
-            encoded_state, {action: 0.0 for action in self.ACTIONS}
-        )
+        if not explore and encoded_state not in self.q_table:
+            self.last_decision_source = "unvisited-state fallback"
+            return self.fallback.choose_next_axis(dict(state))
+        q_values = self._get_q_values(encoded_state) if explore else self.q_table[encoded_state]
         self.state_visits[encoded_state] = self.state_visits.get(encoded_state, 0) + 1
         if explore and self.rng.random() < self.epsilon:
+            self.last_decision_source = "exploration"
             return self.rng.choice(self.ACTIONS)
-        return max(self.ACTIONS, key=lambda action: (q_values[action], -self.ACTIONS.index(action)))
+        action = max(self.ACTIONS, key=lambda action: (q_values[action], -self.ACTIONS.index(action)))
+        if not explore:
+            fallback_action = self.fallback.choose_next_axis(dict(state))
+            try:
+                queue_difference = abs(float(state.get("ns_queue", 0)) - float(state.get("ew_queue", 0)))
+            except (TypeError, ValueError):
+                queue_difference = 0.0
+            if queue_difference > self.fallback.margin and action != fallback_action:
+                self.last_decision_source = "queue guardrail"
+                return fallback_action
+        self.last_decision_source = "q-table"
+        return action
 
     def update(self, state: Mapping[str, object], action: str, reward: float,
                next_state: Mapping[str, object] | None = None, terminal: bool = False) -> bool:

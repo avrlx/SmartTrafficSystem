@@ -1,4 +1,4 @@
-"""Tk debug viewer and fair, side-by-side controller comparison dashboard."""
+"""Professional, read-only visual comparison for existing traffic controllers."""
 from __future__ import annotations
 
 import argparse
@@ -11,23 +11,53 @@ from config import GREEN_DURATION, TIME_STEP
 from controllers.fixed_timer import FixedTimerController
 from controllers.q_learning import QLearningController
 from simulation.traffic import TrafficSimulation
-from training.scenarios import Arrival, SCENARIO_NAMES, get_scenario
+from training.scenarios import SCENARIO_NAMES, get_scenario
 from visualization.renderer import JunctionRenderer
 from visualization.results import open_learning_curve, open_results_window
 
 
+BG, CARD, CARD_ALT, TEXT, MUTED, ACCENT, SUCCESS, DANGER = (
+    "#08111f", "#101c2d", "#16253a", "#f8fafc", "#94a3b8", "#38bdf8", "#34d399", "#fb7185"
+)
+
+
+def _configure_theme(root):
+    root.configure(background=BG)
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure("TCombobox", fieldbackground=CARD_ALT, background=CARD_ALT, foreground=TEXT, arrowcolor=TEXT, padding=5)
+    style.map("TCombobox", fieldbackground=[("readonly", CARD_ALT)], foreground=[("readonly", TEXT)])
+
+
+def _button(parent, text, command, kind="default"):
+    colours = {
+        "default": (CARD_ALT, TEXT), "primary": ("#0369a1", TEXT),
+        "success": ("#15803d", TEXT), "warning": ("#b45309", TEXT), "danger": ("#9f1239", TEXT),
+    }
+    background, foreground = colours[kind]
+    return tk.Button(parent, text=text, command=command, bg=background, fg=foreground, activebackground=ACCENT,
+                     activeforeground=BG, relief="flat", cursor="hand2", padx=12, pady=7, font=("TkDefaultFont", 9, "bold"), bd=0)
+
+
 class SimulationPanel:
-    def __init__(self, parent, title, controller, schedule):
+    """One controller and simulation pair; it owns neither traffic nor physics."""
+
+    def __init__(self, parent, title, controller, schedule, accent):
         self.controller, self.schedule = controller, tuple(schedule)
         self.simulation = TrafficSimulation(arrival_schedule=self.schedule)
         self.requested_axis, self.steps = None, 0
-        frame = ttk.LabelFrame(parent, text=title, padding=4)
-        frame.pack(side="left", fill="both", expand=True, padx=4)
-        self.canvas = tk.Canvas(frame, background="#101827", height=360, highlightthickness=0)
-        self.canvas.pack(fill="both", expand=True)
+        self.frame = tk.Frame(parent, bg=CARD, highlightbackground="#20324a", highlightthickness=1)
+        self.frame.pack(side="left", fill="both", expand=True, padx=7, pady=4)
+        header = tk.Frame(self.frame, bg=CARD)
+        header.pack(fill="x", padx=14, pady=(12, 7))
+        tk.Label(header, text=title.upper(), bg=CARD, fg=TEXT, font=("TkDefaultFont", 12, "bold")).pack(side="left")
+        tk.Label(header, text="● LIVE", bg=CARD, fg=accent, font=("TkDefaultFont", 8, "bold")).pack(side="right")
+        self.canvas = tk.Canvas(self.frame, background=BG, height=390, highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True, padx=10)
         self.renderer = JunctionRenderer(self.canvas)
-        self.status = ttk.Label(frame, justify="left")
-        self.status.pack(anchor="w")
+        self.status = tk.Label(self.frame, bg=CARD_ALT, fg=TEXT, justify="left", anchor="w", padx=12, pady=9,
+                               font=("TkDefaultFont", 9), wraplength=550)
+        self.status.pack(fill="x", padx=10, pady=10)
 
     def reset(self):
         if hasattr(self.controller, "reset"):
@@ -38,86 +68,189 @@ class SimulationPanel:
     def step(self):
         if self.steps % max(1, round(GREEN_DURATION / TIME_STEP)) == 0:
             state = self.simulation.get_state()
-            self.requested_axis = self.controller.choose_next_axis(state, explore=False) if isinstance(self.controller, QLearningController) else self.controller.choose_next_axis(state)
+            if isinstance(self.controller, QLearningController):
+                self.requested_axis = self.controller.choose_next_axis(state, explore=False)
+            else:
+                self.requested_axis = self.controller.choose_next_axis(state)
         self.simulation.step(self.requested_axis)
         self.steps += 1
+
+    def _schedule_status(self):
+        if not self.schedule:
+            return "NO SCHEDULED ARRIVALS"
+        if self.simulation.time < self.schedule[-1].time_s:
+            return "SCHEDULE ACTIVE"
+        remaining = self.simulation.vehicle_accounting()["remaining"]
+        return "ARRIVALS COMPLETE • CLEARING TRAFFIC" if remaining else "SIMULATION COMPLETE"
 
     def redraw(self):
         self.renderer.draw(self.simulation)
         metrics, state = self.simulation.get_metrics(), self.simulation.get_state()
-        self.status.configure(text=(f"t={state['time']:.1f}s  {state['phase']}\n"
-                                    f"NS queue={state['ns_queue']}  EW queue={state['ew_queue']}\n"
-                                    f"avg wait={metrics['average_vehicle_wait']:.1f}s  passed={metrics['total_vehicles_passed']}\n"
-                                    f"ambulance={state['ambulance_axis'] or 'none'}  delay={metrics['average_ambulance_delay']:.1f}s"))
+        ambulance = state["ambulance_axis"] or "none"
+        self.status.configure(text=(
+            f"{self._schedule_status()}   |   t={state['time']:.1f}s   |   {state['phase'].replace('_', ' ')}\n"
+            f"NS QUEUE  {state['ns_queue']}     EW QUEUE  {state['ew_queue']}     "
+            f"VEHICLES PASSED  {metrics['total_vehicles_passed']}\n"
+            f"AVG WAIT  {metrics['average_vehicle_wait']:.1f}s     AMBULANCE  {ambulance.upper()}     "
+            f"AMBULANCE DELAY  {metrics['average_ambulance_delay']:.1f}s"
+        ))
 
 
 class Dashboard:
-    """A fixed-step exhibition UI; canvases observe two independent simulations."""
+    """A fixed-step exhibition UI; canvases observe independent fair simulations."""
+
     def __init__(self, root, scenario_name="normal", seed=42):
         self.root, self.seed, self.paused, self.speed = root, seed, False, 1
         self.accumulator, self.last_clock = 0.0, time.perf_counter()
-        root.title("Smart Traffic Light Comparison")
-        controls = ttk.Frame(root, padding=6); controls.pack(fill="x")
+        root.title("Smart Traffic Control Center")
+        root.minsize(1000, 700)
+        root.geometry("1360x820")
+        _configure_theme(root)
         self.scenario_name = tk.StringVar(value=scenario_name)
-        ttk.Label(controls, text="Scenario").pack(side="left")
-        ttk.Combobox(controls, values=SCENARIO_NAMES, textvariable=self.scenario_name, state="readonly", width=11).pack(side="left", padx=4)
-        for label, callback in (("Reset", self.reset), ("Pause", self.toggle_pause), ("Step", self.single_step), ("Ambulance", self.spawn_ambulance), ("Results", lambda: open_results_window(root)), ("Learning curve", lambda: open_learning_curve(root))):
-            ttk.Button(controls, text=label, command=callback).pack(side="left", padx=2)
-        for speed in (1, 5, 20):
-            ttk.Button(controls, text=f"×{speed}", command=lambda value=speed: self.set_speed(value)).pack(side="left", padx=2)
-        self.message = ttk.Label(controls); self.message.pack(side="right")
-        self.content = ttk.Frame(root); self.content.pack(fill="both", expand=True)
-        self.explanation = ttk.Label(root, padding=6, justify="left", wraplength=850); self.explanation.pack(fill="x")
+        self.status_var = tk.StringVar(value="● RUNNING")
+        self.speed_var = tk.StringVar(value="×1 SPEED")
+        self.message_var = tk.StringVar()
+        self._build_header()
+        self.content = tk.Frame(root, bg=BG)
+        self.content.pack(fill="both", expand=True, padx=14, pady=(2, 8))
+        self._build_ai_panel()
         self.reset()
         root.protocol("WM_DELETE_WINDOW", root.destroy)
         self.tick()
 
+    def _build_header(self):
+        header = tk.Frame(self.root, bg="#0d1829", padx=16, pady=12)
+        header.pack(fill="x")
+        title = tk.Frame(header, bg="#0d1829")
+        title.pack(side="left")
+        tk.Label(title, text="SMART TRAFFIC CONTROL CENTER", bg="#0d1829", fg=TEXT,
+                 font=("TkDefaultFont", 17, "bold")).pack(anchor="w")
+        tk.Label(title, text="AI-POWERED TRAFFIC MANAGEMENT SYSTEM", bg="#0d1829", fg=ACCENT,
+                 font=("TkDefaultFont", 8, "bold")).pack(anchor="w")
+        metadata = tk.Frame(header, bg="#0d1829")
+        metadata.pack(side="right")
+        scenario_box = ttk.Combobox(metadata, values=SCENARIO_NAMES, textvariable=self.scenario_name, state="readonly", width=11)
+        scenario_box.pack(side="left", padx=5)
+        scenario_box.bind("<<ComboboxSelected>>", lambda _event: self.reset())
+        tk.Label(metadata, textvariable=self.status_var, bg="#0d1829", fg=SUCCESS, font=("TkDefaultFont", 8, "bold")).pack(side="left", padx=9)
+        tk.Label(metadata, textvariable=self.speed_var, bg="#0d1829", fg=MUTED, font=("TkDefaultFont", 8, "bold")).pack(side="left", padx=8)
+        _button(metadata, "RESET", self.reset, "danger").pack(side="left", padx=(5, 0))
+
+        nav = tk.Frame(self.root, bg=BG, padx=14, pady=8)
+        nav.pack(fill="x")
+        _button(nav, "LIVE COMPARISON", self.show_live, "primary").pack(side="left", padx=(0, 5))
+        _button(nav, "LEARNING CURVE", lambda: open_learning_curve(self.root)).pack(side="left", padx=5)
+        _button(nav, "EVALUATION RESULTS", lambda: open_results_window(self.root)).pack(side="left", padx=5)
+        tk.Label(nav, textvariable=self.message_var, bg=BG, fg=MUTED, font=("TkDefaultFont", 9)).pack(side="right")
+
+        controls = tk.Frame(self.root, bg=BG, padx=14)
+        controls.pack(fill="x", pady=(0, 8))
+        self.pause_button = _button(controls, "PAUSE", self.toggle_pause, "warning")
+        self.pause_button.pack(side="left", padx=(0, 5))
+        _button(controls, "SINGLE STEP", self.single_step).pack(side="left", padx=5)
+        _button(controls, "SPAWN AMBULANCE", self.spawn_ambulance, "danger").pack(side="left", padx=5)
+        for speed in (1, 5, 20):
+            _button(controls, f"×{speed} SPEED", lambda value=speed: self.set_speed(value)).pack(side="left", padx=5)
+
+    def _build_ai_panel(self):
+        panel = tk.Frame(self.root, bg=CARD, highlightbackground="#20324a", highlightthickness=1)
+        panel.pack(fill="x", padx=21, pady=(0, 14))
+        tk.Label(panel, text="CURRENT AI DECISION", bg=CARD, fg=ACCENT, font=("TkDefaultFont", 9, "bold")).pack(anchor="w", padx=14, pady=(10, 0))
+        self.explanation = tk.Label(panel, bg=CARD, fg=TEXT, justify="left", anchor="w", wraplength=1250,
+                                    font=("TkDefaultFont", 10))
+        self.explanation.pack(fill="x", padx=14, pady=(3, 11))
+
     def _learning_controller(self):
         controller, path = QLearningController(epsilon=0), Path("training/q_table.json")
         if path.exists():
-            controller.load(path); self.message.configure(text="Loaded Q-table")
+            controller.load(path)
+            self.message_var.set("Loaded trained Q-table")
         else:
-            self.message.configure(text="Q-table missing: using deterministic untrained fallback")
+            self.message_var.set("Q-table missing: deterministic untrained fallback")
         return controller
 
     def reset(self):
-        for widget in self.content.winfo_children(): widget.destroy()
-        scenario = get_scenario(self.scenario_name.get())
-        schedule = scenario.generate_schedule(self.seed)
-        self.left = SimulationPanel(self.content, "Fixed Timer", FixedTimerController(), schedule)
-        self.right = SimulationPanel(self.content, "Learning Light", self._learning_controller(), schedule)
+        for widget in self.content.winfo_children():
+            widget.destroy()
+        schedule = get_scenario(self.scenario_name.get()).generate_schedule(self.seed)
+        self.left = SimulationPanel(self.content, "Fixed Timer", FixedTimerController(), schedule, "#fbbf24")
+        self.right = SimulationPanel(self.content, "Learning Light (Q-Learning)", self._learning_controller(), schedule, ACCENT)
         self.paused, self.accumulator = False, 0.0
+        self.pause_button.configure(text="PAUSE")
+        self.status_var.set("● RUNNING")
         self.redraw()
 
-    def toggle_pause(self): self.paused = not self.paused
-    def set_speed(self, speed): self.speed = speed; self.message.configure(text=f"Speed ×{speed}")
+    def show_live(self):
+        self.message_var.set("Live comparison active")
+        self.content.focus_set()
+
+    def toggle_pause(self):
+        self.paused = not self.paused
+        self.pause_button.configure(text="START / RESUME" if self.paused else "PAUSE",
+                                    bg="#15803d" if self.paused else "#b45309")
+        self.status_var.set("Ⅱ PAUSED" if self.paused else "● RUNNING")
+
+    def set_speed(self, speed):
+        self.speed = speed
+        self.speed_var.set(f"×{speed} SPEED")
+        self.message_var.set(f"Simulation speed set to ×{speed}")
+
     def single_step(self):
-        if self.paused: self._step_both(); self.redraw()
+        if not self.paused:
+            self.toggle_pause()
+        self._step_both()
+        self.redraw()
+
     def spawn_ambulance(self):
         # User-requested event is injected identically into both comparison lanes.
-        for panel in (self.left, self.right): panel.simulation.spawn("North", ambulance=True)
-        self.message.configure(text="Spawned the same North ambulance in both simulations")
+        for panel in (self.left, self.right):
+            panel.simulation.spawn("North", ambulance=True)
+        self.message_var.set("Spawned the same North ambulance in both simulations")
 
     def _step_both(self):
-        self.left.step(); self.right.step()
+        self.left.step()
+        self.right.step()
+
     def redraw(self):
-        self.left.redraw(); self.right.redraw()
-        state, q = self.right.simulation.get_state(), self.right.controller
-        values = q._get_q_values(q.get_state(state)) if q.q_table else None
+        self.left.redraw()
+        self.right.redraw()
+        state, controller = self.right.simulation.get_state(), self.right.controller
+        encoded = controller.get_state(state)
+        values = controller.q_table.get(encoded)
         choice = self.right.requested_axis or state["current_green"]
-        detail = f" Q-values: {values}." if values is not None else " No learned Q-values are available."
-        better = "Learning Light" if self.right.simulation.get_metrics()["average_vehicle_wait"] < self.left.simulation.get_metrics()["average_vehicle_wait"] else "Fixed Timer"
-        self.explanation.configure(text=(f"Currently ahead on average waiting time: {better}. NS queue {state['ns_queue']}; EW queue {state['ew_queue']}; "
-                                         f"current green {state['current_green']}; ambulance {state['ambulance_axis'] or 'none'}; "
-                                         f"Learning Light selected {choice}.{detail}"))
+        queue_difference = state["ns_queue"] - state["ew_queue"]
+        override = state["safety_override"]
+        if values is None:
+            q_detail = "No learned Q-values for this state; Smart Rule fallback selected the next axis."
+            reason = "NS has more queued traffic." if queue_difference > 0 else "EW has more queued traffic." if queue_difference < 0 else "Queues are balanced; the current axis is retained."
+        else:
+            q_detail = f"Q-values — NS: {values['NS']:.2f}, EW: {values['EW']:.2f}."
+            reason = ("The queue guardrail corrected a learned action that contradicted a substantial queue difference."
+                      if controller.last_decision_source == "queue guardrail"
+                      else f"The learned policy assigns the higher value to {choice}.")
+        safety = (f"SAFETY OVERRIDE: {override['reason']} → {override['axis']}."
+                  if override else "Safety override: none.")
+        left_wait = self.left.simulation.get_metrics()["average_vehicle_wait"]
+        right_wait = self.right.simulation.get_metrics()["average_vehicle_wait"]
+        leader = "Tied" if left_wait == right_wait else "Learning Light" if right_wait < left_wait else "Fixed Timer"
+        decision = "keeps the current axis" if choice == state["current_green"] else f"requests a safe switch to {choice}"
+        self.explanation.configure(text=(
+            f"CURRENT SIGNAL: {state['phase'].replace('_', ' ')} ({state['current_green']})   |   NEXT SELECTED AXIS: {choice}\n"
+            f"North: {state['queues']['North']}  South: {state['queues']['South']}  East: {state['queues']['East']}  West: {state['queues']['West']}   |   "
+            f"NS axis: {state['ns_queue']}  EW axis: {state['ew_queue']}  Difference: {queue_difference:+d}\n"
+            f"Learning Light {decision}. {reason} {q_detail} Ambulance priority: {state['ambulance_axis'] or 'none'}. {safety} "
+            f"Leader on average waiting time: {leader}."
+        ))
+
     def tick(self):
-        now, elapsed = time.perf_counter(), None
+        now = time.perf_counter()
         elapsed, self.last_clock = now - self.last_clock, now
         if not self.paused:
             self.accumulator += elapsed * self.speed
             steps = 0
             while self.accumulator >= TIME_STEP and steps < 100:
-                self._step_both(); self.accumulator -= TIME_STEP
+                self._step_both()
+                self.accumulator -= TIME_STEP
                 steps += 1
         self.redraw()
         self.root.after(16, self.tick)
@@ -125,24 +258,31 @@ class Dashboard:
 
 class DebugViewer:
     """One-panel, read-only simulation viewer for inspecting controller state."""
+
     def __init__(self, root, scenario_name="normal", seed=42):
         self.root, self.paused, self.speed = root, False, 1
         self.accumulator, self.last_clock = 0.0, time.perf_counter()
         root.title("Smart Traffic Light Debug Viewer")
-        controls = ttk.Frame(root, padding=6); controls.pack(fill="x")
-        ttk.Button(controls, text="Reset", command=self.reset).pack(side="left")
-        ttk.Button(controls, text="Pause", command=self.toggle_pause).pack(side="left")
-        ttk.Button(controls, text="Step", command=self.single_step).pack(side="left", padx=2)
-        for speed in (1, 5, 20): ttk.Button(controls, text=f"×{speed}", command=lambda value=speed: self.set_speed(value)).pack(side="left", padx=2)
-        self.panel = SimulationPanel(root, "Fixed Timer Debug", FixedTimerController(), get_scenario(scenario_name).generate_schedule(seed))
-        root.protocol("WM_DELETE_WINDOW", root.destroy); self.tick()
+        _configure_theme(root)
+        controls = tk.Frame(root, bg=BG, padx=8, pady=8)
+        controls.pack(fill="x")
+        _button(controls, "RESET", self.reset).pack(side="left")
+        _button(controls, "PAUSE", self.toggle_pause).pack(side="left", padx=3)
+        _button(controls, "STEP", self.single_step).pack(side="left", padx=3)
+        for speed in (1, 5, 20):
+            _button(controls, f"×{speed}", lambda value=speed: self.set_speed(value)).pack(side="left", padx=3)
+        self.panel = SimulationPanel(root, "Fixed Timer Debug", FixedTimerController(), get_scenario(scenario_name).generate_schedule(seed), ACCENT)
+        root.protocol("WM_DELETE_WINDOW", root.destroy)
+        self.tick()
+
     def toggle_pause(self): self.paused = not self.paused
     def set_speed(self, speed): self.speed = speed
     def reset(self): self.panel.reset(); self.accumulator = 0.0; self.panel.redraw()
     def single_step(self):
-        if self.paused: self.panel.step(); self.panel.redraw()
+        if self.paused:
+            self.panel.step(); self.panel.redraw()
     def tick(self):
-        now, elapsed = time.perf_counter(), None
+        now = time.perf_counter()
         elapsed, self.last_clock = now - self.last_clock, now
         if not self.paused:
             self.accumulator += elapsed * self.speed
@@ -153,8 +293,15 @@ class DebugViewer:
 
 
 def main():
-    parser = argparse.ArgumentParser(); parser.add_argument("--scenario", choices=SCENARIO_NAMES, default="normal"); parser.add_argument("--seed", type=int, default=42); parser.add_argument("--viewer", action="store_true")
-    args = parser.parse_args(); root = tk.Tk(); (DebugViewer if args.viewer else Dashboard)(root, args.scenario, args.seed); root.mainloop()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", choices=SCENARIO_NAMES, default="normal")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--viewer", action="store_true")
+    args = parser.parse_args()
+    root = tk.Tk()
+    (DebugViewer if args.viewer else Dashboard)(root, args.scenario, args.seed)
+    root.mainloop()
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    main()

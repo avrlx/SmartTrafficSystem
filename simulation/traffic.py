@@ -1,9 +1,12 @@
 import random
 
 from config import (
+    ACCELERATION,
     AMBULANCE_PROBABILITY,
     AXIS_ROADS,
+    MAX_SPEED,
     MAX_WAIT_TIME,
+    ROAD_LENGTH,
     ROADS,
     TIME_STEP,
     VEHICLE_ARRIVAL_RATE_PER_MIN,
@@ -51,6 +54,11 @@ class TrafficSimulation:
         self._schedule_index = 0
         self.last_arrivals = []
         self.last_departed = []
+        # Vehicles are counted as passed at the stop line, but remain observable
+        # until they leave the rendered outbound road.  They never affect queues,
+        # controllers, or evaluation metrics.
+        self._transit_vehicles = []
+        self.last_safety_override = None
 
         self.time = 0.0
         self.next_vehicle_id = 1
@@ -117,9 +125,26 @@ class TrafficSimulation:
             return None
         return self.signal.green_axis if self.signal.green_axis in axes else axes[0]
 
+    @property
+    def transit_vehicles(self):
+        """Read-only vehicles that have crossed and are leaving the junction."""
+        return tuple(self._transit_vehicles)
+
+    def _advance_transit(self):
+        exit_distance = ROAD_LENGTH * 1.4
+        remaining = []
+        for vehicle in self._transit_vehicles:
+            vehicle.speed = min(MAX_SPEED, vehicle.speed + ACCELERATION * TIME_STEP)
+            vehicle.position += vehicle.speed * TIME_STEP
+            if vehicle.position < exit_distance:
+                remaining.append(vehicle)
+        self._transit_vehicles = remaining
+
     def step(self, requested_axis=None):
         self.last_arrivals = []
         self.last_departed = []
+        self.last_safety_override = None
+        self._advance_transit()
         if self._uses_schedule:
             self._spawn_scheduled()
         else:
@@ -128,6 +153,7 @@ class TrafficSimulation:
         for road_name, road in self.roads.items():
             departed = road.update(TIME_STEP, green=road_name in AXIS_ROADS.get(green_axis, ()))
             self.last_departed.extend(departed)
+            self._transit_vehicles.extend(departed)
             self.total_vehicles_passed += len(departed)
             self.total_ambulances_passed += sum(vehicle.is_ambulance for vehicle in departed)
             for vehicle in departed:
@@ -138,11 +164,19 @@ class TrafficSimulation:
                     self._ambulance_delay_total += vehicle.wait_time
                     self._ambulance_delay_count += 1
         self.time += TIME_STEP
+        ambulance_axis = self.detected_ambulance_axis()
+        max_wait_axis = self.max_wait_axis()
+        priority_axis = ambulance_axis or max_wait_axis
+        if priority_axis and priority_axis != requested_axis:
+            self.last_safety_override = {
+                "axis": priority_axis,
+                "reason": "ambulance priority" if ambulance_axis else "90-second wait cap",
+            }
         self.signal.update(
             TIME_STEP,
             requested_axis=requested_axis,
-            ambulance_axis=self.detected_ambulance_axis(),
-            max_wait_axis=self.max_wait_axis(),
+            ambulance_axis=ambulance_axis,
+            max_wait_axis=max_wait_axis,
         )
 
     def get_state(self):
@@ -161,6 +195,8 @@ class TrafficSimulation:
                 for road in ROADS
             },
             "ambulance_axis": self.detected_ambulance_axis(),
+            "vehicles_in_transit": len(self._transit_vehicles),
+            "safety_override": self.last_safety_override,
         }
 
     def vehicle_accounting(self):
