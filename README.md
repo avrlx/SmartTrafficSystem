@@ -1,6 +1,52 @@
-# Smart Traffic Light System
+<h1 align="center">Smart Traffic Control Center</h1>
 
-An offline Python simulation of a four-way traffic junction with adaptive signal control, ambulance prioritization, and reinforcement learning.
+<p align="center">
+  An offline-first traffic simulation that puts fixed-timer control head-to-head with adaptive Q-learning.
+  <br />
+  Explore live junctions, ambulance priority, and reproducible controller results — all on your own machine.
+</p>
+
+<p align="center">
+  <a href="https://drive.google.com/file/d/1akP0vBNw17oqIWnpwjckM78nzrDPL_jM/view?usp=drive_link"><strong>▶ Watch the project demo</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#installation">Get started</a>
+  &nbsp;·&nbsp;
+  <a href="#reproducible-evaluation">Explore the evaluation</a>
+</p>
+
+<p align="center">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" />
+  <img alt="Offline simulation" src="https://img.shields.io/badge/Runs-Offline-188038" />
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue" />
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/live-comparison-east-west.png" alt="Live side-by-side comparison of fixed-timer and Q-learning traffic controllers" width="100%" />
+</p>
+
+<details>
+  <summary><strong>See the learning curve, evaluation dashboard, and another live simulation state</strong></summary>
+  <br />
+  <p align="center">
+    <img src="assets/screenshots/learning-curve.png" alt="Q-learning training reward, average waiting time, and exploration curves" width="49%" />
+    <img src="assets/screenshots/evaluation-results.png" alt="Controller evaluation charts and scenario metrics" width="49%" />
+  </p>
+  <p align="center">
+    <img src="assets/screenshots/live-comparison-north-south.png" alt="Live comparison showing traffic moving through the north-south phase" width="80%" />
+  </p>
+</details>
+
+---
+
+## What this project does
+
+Simulates a four-way junction and compares traffic-signal strategies under
+identical, seeded traffic schedules. Watch two controllers manage queues and
+emergency vehicles in the dashboard, inspect how the Q-learning policy trains,
+then run repeatable evaluations and review the saved metrics.
+
+> **Prototype, not infrastructure:** this is an educational simulation. It is
+> not calibrated or certified for real-world traffic control.
 
 ## Features
 
@@ -67,6 +113,8 @@ SmartTrafficSystem/
 ├── training/         # Training, scenarios, evaluation, and metrics
 ├── visualization/    # Renderer and comparison dashboard
 ├── tests/            # Unit and integration tests
+├── assets/
+│   └── screenshots/  # Dashboard and evaluation screenshots
 ├── results/          # CSV exports and benchmark logs
 ├── config.py         # Shared V2 constants
 ├── main.py           # Application entry point
