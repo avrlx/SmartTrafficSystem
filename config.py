@@ -64,9 +64,22 @@ CROSSING_WIDTH = 10
 
 # Vehicle generation
 VEHICLE_ARRIVAL_RATE_PER_MIN = 10
-AMBULANCE_PROBABILITY = 0.01
 
-MIN_GREEN_BEFORE_PREEMPT = 2
+# Emergency arrivals are scheduled independently of ordinary traffic.  Change
+# this one value for demonstrations; ``manual`` leaves only the UI button.
+AMBULANCE_FREQUENCY = "normal"  # low, normal, high, manual
+AMBULANCE_INTERVALS_S = {"low": 360.0, "normal": 180.0, "high": 90.0, "manual": None}
+AMBULANCE_ARRIVAL_START_S = 45.0
+AMBULANCE_ARRIVAL_INTERVAL_S = AMBULANCE_INTERVALS_S[AMBULANCE_FREQUENCY]
+
+# Backwards-compatible opt-in for callers that deliberately attach an
+# ambulance flag to an ordinary vehicle arrival.  New scenarios use the
+# deterministic schedule above instead.
+AMBULANCE_PROBABILITY = 0.0
+
+# Version 2 never cuts a green block short; ambulance priority selects the
+# next axis and still receives the mandatory yellow/all-red clearance.
+MIN_GREEN_BEFORE_PREEMPT = GREEN_DURATION
 
 DT = 0.5
 ROAD_LENGTH = 150.0

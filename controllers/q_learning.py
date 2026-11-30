@@ -19,6 +19,7 @@ class QLearningController:
     # Version 2 stores values learned against the selected action, rather than
     # the outgoing green axis retained through signal clearance.
     FORMAT_VERSION = 2
+    POSSIBLE_STATES = 50
 
     def __init__(self, learning_rate: float = 0.1, discount_factor: float = 0.9,
                  epsilon: float = 1.0, min_epsilon: float = 0.05, seed: int | None = None):
@@ -34,6 +35,7 @@ class QLearningController:
         self.rng = random.Random(seed)
         self.q_table: dict[tuple[int, int, int], dict[str, float]] = {}
         self.state_visits: dict[tuple[int, int, int], int] = {}
+        self.action_visits: dict[tuple[tuple[int, int, int], str], int] = {}
         self.fallback = SmartRuleController()
         self.last_decision_source = "uninitialized"
 
@@ -106,6 +108,8 @@ class QLearningController:
         if not isfinite(reward):
             return False
         current_q = self._get_q_values(current_encoded)
+        key = (current_encoded, action)
+        self.action_visits[key] = self.action_visits.get(key, 0) + 1
         best_next_value = 0.0 if terminal else max(self._get_q_values(next_encoded).values())
         current_q[action] += self.alpha * (reward + self.gamma * best_next_value - current_q[action])
         return True
@@ -119,6 +123,7 @@ class QLearningController:
     def reset_table(self) -> None:
         self.q_table.clear()
         self.state_visits.clear()
+        self.action_visits.clear()
 
     def save(self, filepath: str | Path = "q_table.json") -> None:
         """Save a validated, human-readable Q-table and compatible metadata."""

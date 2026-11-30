@@ -84,6 +84,17 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(first.q_table, second.q_table)
             self.assertLessEqual(first_history[-1]["epsilon"], 1.0)
 
+    def test_training_summary_verifies_the_saved_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train(episodes=1, seed=3, duration_s=10, output_path=root / "model.json",
+                  history_path=root / "history.csv", snapshot_dir=None, summary_path=root / "summary.json")
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["status"], "complete")
+        self.assertTrue(summary["model_loaded"])
+        self.assertTrue(summary["deterministic_inference"])
+        self.assertTrue(summary["exploration_disabled_for_verification"])
+
 
 if __name__ == "__main__":
     unittest.main()

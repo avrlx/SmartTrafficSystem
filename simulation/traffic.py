@@ -2,6 +2,8 @@ import random
 
 from config import (
     ACCELERATION,
+    AMBULANCE_ARRIVAL_INTERVAL_S,
+    AMBULANCE_ARRIVAL_START_S,
     AMBULANCE_PROBABILITY,
     AXIS_ROADS,
     MAX_SPEED,
@@ -18,7 +20,8 @@ from simulation.signal import Phase, TrafficSignal
 class TrafficSimulation:
     """Seeded, headless four-road traffic simulation."""
 
-    def __init__(self, seed=0, arrival_probabilities=None, signal=None, arrival_schedule=None):
+    def __init__(self, seed=0, arrival_probabilities=None, signal=None, arrival_schedule=None,
+                 ambulance_interval_s=AMBULANCE_ARRIVAL_INTERVAL_S):
         self.rng = random.Random(seed)
         self.seed = seed
         self.roads = {name: Road(name) for name in ROADS}
@@ -52,6 +55,11 @@ class TrafficSimulation:
                 self._arrival_schedule.append((time_s, road, ambulance))
             self._arrival_schedule.sort(key=lambda event: event[0])
         self._schedule_index = 0
+        if ambulance_interval_s is not None and ambulance_interval_s <= 0:
+            raise ValueError("ambulance_interval_s must be positive or None")
+        self._ambulance_interval_s = None if self._uses_schedule else ambulance_interval_s
+        self._next_ambulance_time = AMBULANCE_ARRIVAL_START_S if self._ambulance_interval_s else None
+        self._ambulance_rng = random.Random(f"ambulance:{seed}")
         self.last_arrivals = []
         self.last_departed = []
         # Vehicles are counted as passed at the stop line, but remain observable
@@ -94,6 +102,9 @@ class TrafficSimulation:
         for road in ROADS:
             if self.rng.random() < self.arrival_probabilities[road]:
                 self.spawn(road, ambulance=self.rng.random() < AMBULANCE_PROBABILITY)
+        while self._next_ambulance_time is not None and self.time + 1e-9 >= self._next_ambulance_time:
+            self.last_arrivals.append(self.spawn(self._ambulance_rng.choice(ROADS), ambulance=True))
+            self._next_ambulance_time += self._ambulance_interval_s
 
     def _spawn_scheduled(self):
         while (self._schedule_index < len(self._arrival_schedule)
@@ -124,6 +135,12 @@ class TrafficSimulation:
         if not axes:
             return None
         return self.signal.green_axis if self.signal.green_axis in axes else axes[0]
+
+    def active_ambulance(self):
+        """Return the nearest incoming ambulance, if any, for live status."""
+        ambulances = [vehicle for road in self.roads.values() for vehicle in road.all_vehicles()
+                      if vehicle.is_ambulance]
+        return max(ambulances, key=lambda vehicle: vehicle.position, default=None)
 
     @property
     def transit_vehicles(self):
@@ -181,6 +198,8 @@ class TrafficSimulation:
 
     def get_state(self):
         green_axis = self.signal.vehicle_green_axis()
+        ambulance = self.active_ambulance()
+        ambulance_axis = self.detected_ambulance_axis()
         return {
             "time": self.time,
             "phase": self.signal.phase.value,
@@ -194,7 +213,16 @@ class TrafficSimulation:
                 road: [vehicle.wait_time for vehicle in self.roads[road].all_vehicles()]
                 for road in ROADS
             },
-            "ambulance_axis": self.detected_ambulance_axis(),
+            "phase_remaining": self.signal.remaining_time,
+            "countdown_seconds": self.signal.countdown_seconds,
+            "ambulance_axis": ambulance_axis,
+            "ambulance_road": ambulance.road if ambulance else None,
+            "ambulance_wait_time": ambulance.wait_time if ambulance else 0.0,
+            "ambulance_priority_status": (
+                "active green" if ambulance_axis == green_axis else "safe clearance requested"
+                if ambulance_axis else "inactive"
+            ),
+            "ambulance_passed": self.total_ambulances_passed,
             "vehicles_in_transit": len(self._transit_vehicles),
             "safety_override": self.last_safety_override,
         }

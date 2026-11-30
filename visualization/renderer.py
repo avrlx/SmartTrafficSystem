@@ -1,7 +1,7 @@
 """Read-only Tk canvas renderer for the four-way simulation state."""
 from __future__ import annotations
 
-from config import ROAD_LENGTH
+from config import CAR_LENGTH, ROAD_LENGTH
 
 
 class JunctionRenderer:
@@ -38,21 +38,24 @@ class JunctionRenderer:
             canvas.create_oval(x - radius, cy - radius, x + radius, cy + radius,
                                fill=colour if is_active else "#263244", outline="")
 
-    def _vehicle(self, vehicle, px, py, forward, scale, simulation_time):
+    def _vehicle(self, vehicle, px, py, forward, pixels_per_world, simulation_time):
         canvas = self.canvas
         right = (-forward[1], forward[0])
-        length, width = 10 * scale, 5.5 * scale
+        # Position and silhouette now use the same world-to-screen scale.  A
+        # 4.5 m car therefore remains shorter than the 6.5 m queue spacing.
+        length = CAR_LENGTH * pixels_per_world / 2
+        width = max(1.2, length * .55)
         body_x, body_y = px - forward[0] * length, py - forward[1] * length
         ambulance = vehicle.is_ambulance
         colour = "#f8fafc" if ambulance else self._CAR_COLOURS[vehicle.vehicle_id % len(self._CAR_COLOURS)]
-        canvas.create_polygon(*self._points(body_x, body_y, forward, right, length, width), fill=colour, outline="#e2e8f0", width=max(1, round(scale)))
+        canvas.create_polygon(*self._points(body_x, body_y, forward, right, length, width), fill=colour, outline="#e2e8f0", width=1)
         windshield = self._points(body_x + forward[0] * length * .2, body_y + forward[1] * length * .2, forward, right, length * .24, width * .78)
         canvas.create_polygon(*windshield, fill="#0f2742", outline="")
         if ambulance:
             canvas.create_line(body_x - right[0] * width, body_y - right[1] * width, body_x + right[0] * width, body_y + right[1] * width,
-                               fill="#ef4444", width=max(2, round(2 * scale)))
+                               fill="#ef4444", width=2)
             if int(simulation_time * 4) % 2 == 0:
-                canvas.create_oval(body_x - 3 * scale, body_y - 3 * scale, body_x + 3 * scale, body_y + 3 * scale, fill="#ff2d55", outline="")
+                canvas.create_oval(body_x - width, body_y - width, body_x + width, body_y + width, fill="#ff2d55", outline="")
 
     @staticmethod
     def _transit_position(vehicle, cx, cy, intersection_half, width, height, scale):
@@ -158,6 +161,7 @@ class JunctionRenderer:
             self._signal_head(x, y, axis, state["phase"], scale)
 
         available = max(1, min(width, height) / 2 - intersection_half - 10 * scale)
+        pixels_per_world = available / ROAD_LENGTH
         lanes = {
             "North": (cx - 22 * scale, cy - intersection_half, (0, 1)),
             "South": (cx + 22 * scale, cy + intersection_half, (0, -1)),
@@ -169,10 +173,12 @@ class JunctionRenderer:
             for vehicle in simulation.roads[road].vehicles:
                 distance = min(ROAD_LENGTH, max(0.0, -vehicle.position)) / ROAD_LENGTH * available
                 self._vehicle(vehicle, stop_x - direction[0] * distance, stop_y - direction[1] * distance,
-                              direction, scale, state["time"])
+                              direction, pixels_per_world, state["time"])
         for vehicle in simulation.transit_vehicles:
             px, py, direction = self._transit_position(vehicle, cx, cy, intersection_half, width, height, scale)
-            self._vehicle(vehicle, px, py, direction, scale, state["time"])
+            self._vehicle(vehicle, px, py, direction, pixels_per_world, state["time"])
 
-        canvas.create_text(12, 12, anchor="nw", text=f"{state['phase'].replace('_', ' ')}  •  {state['current_green']} PRIORITY",
+        canvas.create_text(12, 12, anchor="nw", text=(
+            f"{state['phase'].replace('_', ' ')}  •  {state['countdown_seconds']:02d}s remaining  •  "
+            f"{state['current_green']} PRIORITY"),
                            fill="#f8fafc", font=("TkDefaultFont", max(8, round(9 * scale)), "bold"))

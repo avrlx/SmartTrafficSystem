@@ -1,6 +1,6 @@
 import unittest
 
-from config import ROADS
+from config import CAR_LENGTH, MIN_GAP, ROADS
 from simulation.road import Vehicle
 from simulation.traffic import TrafficSimulation
 from visualization.renderer import JunctionRenderer
@@ -41,6 +41,20 @@ class RendererTests(unittest.TestCase):
         ambulance = next(item for item in canvas.items if item[0] == "polygon" and item[2].get("fill") == "#f8fafc")
         self.assertLess(max(ambulance[1][1::2]), 160)  # North vehicle is upstream of its stop line.
         self.assertTrue(any(item[0] == "line" and item[2].get("fill") == "#ef4444" for item in canvas.items))
+
+    def test_queued_vehicle_silhouettes_do_not_overlap(self):
+        simulation = TrafficSimulation(arrival_probabilities={road: 0.0 for road in ROADS}, ambulance_interval_s=None)
+        leader = simulation.spawn("North")
+        leader.position = -10
+        follower = simulation.spawn("North")
+        follower.position = leader.position - CAR_LENGTH - MIN_GAP
+        canvas = _Canvas()
+        JunctionRenderer(canvas).draw(simulation)
+        bodies = {item[2]["fill"]: item[1] for item in canvas.items
+                  if item[0] == "polygon" and item[2].get("fill") in JunctionRenderer._CAR_COLOURS}
+        leader_y = bodies[JunctionRenderer._CAR_COLOURS[leader.vehicle_id % len(JunctionRenderer._CAR_COLOURS)]][1::2]
+        follower_y = bodies[JunctionRenderer._CAR_COLOURS[follower.vehicle_id % len(JunctionRenderer._CAR_COLOURS)]][1::2]
+        self.assertLessEqual(max(follower_y), min(leader_y))
 
     def test_signal_lights_and_resize_render(self):
         simulation = TrafficSimulation(arrival_probabilities={road: 0.0 for road in ROADS})

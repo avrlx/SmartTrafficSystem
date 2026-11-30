@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 
-METRICS = ("average_wait_s", "vehicles_passed_per_hour", "average_ambulance_delay_s")
+METRICS = ("average_wait_s", "worst_wait_s", "percentile_95_wait_s", "vehicles_passed_per_hour",
+           "vehicles_remaining", "average_queue", "switches_per_hour", "average_ambulance_delay_s")
 BG, CARD, TEXT, MUTED, ACCENT, SUCCESS = "#08111f", "#101c2d", "#f8fafc", "#94a3b8", "#38bdf8", "#34d399"
 
 
@@ -15,6 +17,18 @@ def load_results(path="results/tuning_v2_1.csv"):
         return []
     with path.open(newline="", encoding="utf-8") as file:
         return list(csv.DictReader(file))
+
+
+def load_training_summary(path="training/training_summary.json"):
+    path = Path(path)
+    if not path.exists():
+        return None
+    try:
+        with path.open(encoding="utf-8") as file:
+            value = json.load(file)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def open_results_window(parent, path="results/tuning_v2_1.csv"):
@@ -27,6 +41,18 @@ def open_results_window(parent, path="results/tuning_v2_1.csv"):
     window.configure(background=BG)
     window.geometry("1040x700")
     rows = load_results(path)
+    summary = load_training_summary()
+    if summary:
+        training = tk.Label(window, bg=CARD, fg=TEXT, justify="left", anchor="w", padx=18, pady=10,
+                            text=(f"TRAINING {str(summary.get('status', 'unknown')).upper()}  •  "
+                                  f"episodes {summary.get('episodes_completed', 0)}/{summary.get('total_episodes', 0)}  •  "
+                                  f"states {summary.get('states_visited', 0)}/{summary.get('total_possible_states', 50)}  •  "
+                                  f"epsilon {float(summary.get('final_epsilon', 0)):.3f}\n"
+                                  f"Q-table: {summary.get('q_table_path', 'unknown')}  •  "
+                                  f"model load verified: {summary.get('model_loaded', False)}  •  "
+                                  f"deterministic inference: {summary.get('deterministic_inference', False)}"),
+                            font=("TkDefaultFont", 9))
+        training.pack(fill="x", padx=18, pady=(14, 0))
     if not rows:
         tk.Label(window, text=f"No saved evaluations at {path}. Run training.evaluate first.", bg=BG, fg=TEXT, padx=24, pady=24).pack()
         return window
@@ -35,13 +61,17 @@ def open_results_window(parent, path="results/tuning_v2_1.csv"):
     tk.Label(heading, text="EVALUATION RESULTS", bg=BG, fg=TEXT, font=("TkDefaultFont", 15, "bold")).pack(side="left")
     ttk.Combobox(heading, values=METRICS, textvariable=metric, state="readonly", width=28).pack(side="right")
     canvas = tk.Canvas(window, height=330, background=CARD, highlightthickness=0); canvas.pack(fill="x", padx=18, pady=(0, 12))
-    columns = ("controller", "scenario", "average_wait_s", "vehicles_passed_per_hour", "average_ambulance_delay_s")
+    columns = ("controller", "scenario", *METRICS)
     tree = ttk.Treeview(window, columns=columns, show="headings", height=10)
-    labels = ("Controller", "Scenario", "Avg wait (s)", "Vehicles/hour", "Ambulance delay (s)")
+    labels = ("Controller", "Scenario", "Avg wait", "Worst wait", "P95 wait", "Vehicles/hour",
+              "Waiting end", "Avg queue", "Switches/hour", "Ambulance delay")
     for column, label in zip(columns, labels):
         tree.heading(column, text=label)
-        tree.column(column, width=190, anchor="center")
+        tree.column(column, width=120, anchor="center")
     tree.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+    conclusion = tk.Label(window, bg=BG, fg=MUTED, justify="left", anchor="w", padx=18,
+                          font=("TkDefaultFont", 9))
+    conclusion.pack(fill="x", pady=(0, 12))
 
     def draw(*_):
         selected, totals, counts = metric.get(), {}, {}
@@ -62,7 +92,11 @@ def open_results_window(parent, path="results/tuning_v2_1.csv"):
         tree.delete(*tree.get_children())
         for (controller, scenario), _ in values:
             averages = {name: sum(float(row.get(name) or 0) for row in rows if (row["controller"], row["scenario"]) == (controller, scenario)) / counts[(controller, scenario)] for name in METRICS}
-            tree.insert("", "end", values=(controller, scenario, f"{averages['average_wait_s']:.1f}", f"{averages['vehicles_passed_per_hour']:.1f}", f"{averages['average_ambulance_delay_s']:.1f}"))
+            tree.insert("", "end", values=(controller, scenario, *(f"{averages[name]:.1f}" for name in METRICS)))
+        best = min(values, key=lambda item: item[1])
+        conclusion.configure(text=(f"Saved-data conclusion: {best[0][0]} has the lowest average wait "
+                                   f"for {best[0][1]} ({best[1]:.1f}s). Results are from {path}; "
+                                   "this view does not label them as locked tests."))
     metric.trace_add("write", draw); draw()
     return window
 

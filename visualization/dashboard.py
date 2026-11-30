@@ -27,16 +27,23 @@ def _configure_theme(root):
     style.theme_use("clam")
     style.configure("TCombobox", fieldbackground=CARD_ALT, background=CARD_ALT, foreground=TEXT, arrowcolor=TEXT, padding=5)
     style.map("TCombobox", fieldbackground=[("readonly", CARD_ALT)], foreground=[("readonly", TEXT)])
+    palettes = {
+        "Default": (CARD_ALT, "#263b57", "#0f172a"),
+        "Primary": ("#0369a1", "#0284c7", "#075985"),
+        "Success": ("#15803d", "#16a34a", "#166534"),
+        "Warning": ("#b45309", "#d97706", "#92400e"),
+        "Danger": ("#9f1239", "#be123c", "#881337"),
+    }
+    for name, (normal, hover, pressed) in palettes.items():
+        button_style = f"Traffic.{name}.TButton"
+        style.configure(button_style, background=normal, foreground=TEXT, borderwidth=0,
+                        padding=(12, 7), font=("TkDefaultFont", 9, "bold"))
+        style.map(button_style, background=[("pressed", pressed), ("active", hover), ("disabled", "#475569")],
+                  foreground=[("disabled", "#cbd5e1")])
 
 
 def _button(parent, text, command, kind="default"):
-    colours = {
-        "default": (CARD_ALT, TEXT), "primary": ("#0369a1", TEXT),
-        "success": ("#15803d", TEXT), "warning": ("#b45309", TEXT), "danger": ("#9f1239", TEXT),
-    }
-    background, foreground = colours[kind]
-    return tk.Button(parent, text=text, command=command, bg=background, fg=foreground, activebackground=ACCENT,
-                     activeforeground=BG, relief="flat", cursor="hand2", padx=12, pady=7, font=("TkDefaultFont", 9, "bold"), bd=0)
+    return ttk.Button(parent, text=text, command=command, style=f"Traffic.{kind.title()}.TButton")
 
 
 class SimulationPanel:
@@ -88,11 +95,11 @@ class SimulationPanel:
         metrics, state = self.simulation.get_metrics(), self.simulation.get_state()
         ambulance = state["ambulance_axis"] or "none"
         self.status.configure(text=(
-            f"{self._schedule_status()}   |   t={state['time']:.1f}s   |   {state['phase'].replace('_', ' ')}\n"
+            f"{self._schedule_status()}   |   t={state['time']:.1f}s   |   {state['phase'].replace('_', ' ')} — {state['countdown_seconds']:02d}s remaining\n"
             f"NS QUEUE  {state['ns_queue']}     EW QUEUE  {state['ew_queue']}     "
             f"VEHICLES PASSED  {metrics['total_vehicles_passed']}\n"
-            f"AVG WAIT  {metrics['average_vehicle_wait']:.1f}s     AMBULANCE  {ambulance.upper()}     "
-            f"AMBULANCE DELAY  {metrics['average_ambulance_delay']:.1f}s"
+            f"AVG WAIT  {metrics['average_vehicle_wait']:.1f}s     AMBULANCE  {ambulance.upper()} ({state['ambulance_road'] or 'inactive'})     "
+            f"PRIORITY  {state['ambulance_priority_status'].upper()}     PASSED  {state['ambulance_passed']}"
         ))
 
 
@@ -140,7 +147,7 @@ class Dashboard:
         nav.pack(fill="x")
         _button(nav, "LIVE COMPARISON", self.show_live, "primary").pack(side="left", padx=(0, 5))
         _button(nav, "LEARNING CURVE", lambda: open_learning_curve(self.root)).pack(side="left", padx=5)
-        _button(nav, "EVALUATION RESULTS", lambda: open_results_window(self.root)).pack(side="left", padx=5)
+        _button(nav, "RESULTS / TRAINING", lambda: open_results_window(self.root)).pack(side="left", padx=5)
         tk.Label(nav, textvariable=self.message_var, bg=BG, fg=MUTED, font=("TkDefaultFont", 9)).pack(side="right")
 
         controls = tk.Frame(self.root, bg=BG, padx=14)
@@ -163,8 +170,12 @@ class Dashboard:
     def _learning_controller(self):
         controller, path = QLearningController(epsilon=0), Path("training/q_table.json")
         if path.exists():
-            controller.load(path)
-            self.message_var.set("Loaded trained Q-table")
+            try:
+                controller.load(path)
+            except ValueError as error:
+                self.message_var.set(f"Invalid Q-table: {error}")
+            else:
+                self.message_var.set("Loaded trained Q-table")
         else:
             self.message_var.set("Q-table missing: deterministic untrained fallback")
         return controller
@@ -176,7 +187,7 @@ class Dashboard:
         self.left = SimulationPanel(self.content, "Fixed Timer", FixedTimerController(), schedule, "#fbbf24")
         self.right = SimulationPanel(self.content, "Learning Light (Q-Learning)", self._learning_controller(), schedule, ACCENT)
         self.paused, self.accumulator = False, 0.0
-        self.pause_button.configure(text="PAUSE")
+        self.pause_button.configure(text="PAUSE", style="Traffic.Warning.TButton")
         self.status_var.set("● RUNNING")
         self.redraw()
 
@@ -187,7 +198,7 @@ class Dashboard:
     def toggle_pause(self):
         self.paused = not self.paused
         self.pause_button.configure(text="START / RESUME" if self.paused else "PAUSE",
-                                    bg="#15803d" if self.paused else "#b45309")
+                                    style="Traffic.Success.TButton" if self.paused else "Traffic.Warning.TButton")
         self.status_var.set("Ⅱ PAUSED" if self.paused else "● RUNNING")
 
     def set_speed(self, speed):
@@ -238,7 +249,9 @@ class Dashboard:
             f"CURRENT SIGNAL: {state['phase'].replace('_', ' ')} ({state['current_green']})   |   NEXT SELECTED AXIS: {choice}\n"
             f"North: {state['queues']['North']}  South: {state['queues']['South']}  East: {state['queues']['East']}  West: {state['queues']['West']}   |   "
             f"NS axis: {state['ns_queue']}  EW axis: {state['ew_queue']}  Difference: {queue_difference:+d}\n"
-            f"Learning Light {decision}. {reason} {q_detail} Ambulance priority: {state['ambulance_axis'] or 'none'}. {safety} "
+            f"Learning Light {decision}. {reason} {q_detail} Ambulance priority: {state['ambulance_axis'] or 'none'} "
+            f"from {state['ambulance_road'] or 'no active approach'}; waiting {state['ambulance_wait_time']:.1f}s; "
+            f"{state['ambulance_priority_status']}. {safety} "
             f"Leader on average waiting time: {leader}."
         ))
 

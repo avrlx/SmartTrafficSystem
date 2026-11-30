@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from math import sqrt
 
 from config import ACCELERATION, BRAKING, CAR_LENGTH, MAX_SPEED, MIN_GAP, ROAD_LENGTH
 
@@ -111,9 +112,16 @@ class Road:
             can_clear_stop_line = green
             if not green and old_position < 0:
                 distance = -old_position
-                can_clear_stop_line = old_speed * old_speed / (2 * BRAKING) > distance
+                # Pick a speed for this time step that leaves exactly enough
+                # distance to stop under the configured maximum braking rate.
+                # This is solved in world coordinates, before renderer scaling.
+                discriminant = (BRAKING * dt) ** 2 - 4 * (BRAKING * dt * old_speed - 2 * BRAKING * distance)
+                can_clear_stop_line = discriminant < 0
                 if not can_clear_stop_line:
-                    target_speed = 0.0
+                    stopping_speed = max(0.0, (-BRAKING * dt + sqrt(discriminant)) / 2)
+                    # Do not accelerate towards a red light.  The old code
+                    # braked at once, which stranded queues far before zebra.
+                    target_speed = min(target_speed, old_speed, stopping_speed)
                     position_limit = min(position_limit, 0.0) if position_limit is not None else 0.0
             elif not green:
                 # The front bumper already reached the line under green; it is

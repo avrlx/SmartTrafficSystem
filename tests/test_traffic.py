@@ -22,6 +22,16 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(first.get_state(), second.get_state())
         self.assertNotEqual(first.get_state(), different.get_state())
 
+    def test_live_ambulance_status_comes_from_the_simulation(self):
+        simulation = TrafficSimulation(arrival_probabilities={road: 0.0 for road in ROADS}, ambulance_interval_s=None)
+        ambulance = simulation.spawn("East", ambulance=True)
+        ambulance.wait_time = 3.5
+        state = simulation.get_state()
+        self.assertEqual(state["ambulance_road"], "East")
+        self.assertEqual(state["ambulance_axis"], "EW")
+        self.assertEqual(state["ambulance_wait_time"], 3.5)
+        self.assertEqual(state["countdown_seconds"], 10)
+
     def test_generation_uses_all_roads_and_accounting_never_loses_a_vehicle(self):
         simulation = TrafficSimulation(seed=7, arrival_probabilities={road: 1.0 for road in ROADS})
         simulation.step()

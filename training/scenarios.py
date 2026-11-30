@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import random
 from typing import Mapping
 
-from config import AMBULANCE_PROBABILITY, TIME_STEP
+from config import AMBULANCE_ARRIVAL_INTERVAL_S, AMBULANCE_ARRIVAL_START_S, AMBULANCE_PROBABILITY, TIME_STEP
 
 ROADS = ("N", "S", "E", "W")
 SCENARIO_NAMES = ("low", "normal", "heavy", "ns-heavy", "ew-heavy", "shifting", "surge")
@@ -38,12 +38,18 @@ class Scenario:
     surge_end_s: float | None = None
     surge_rates_vpm: Mapping[str, float] | None = None
     ambulance_probability: float = AMBULANCE_PROBABILITY
+    ambulance_interval_s: float | None = AMBULANCE_ARRIVAL_INTERVAL_S
+    ambulance_start_s: float = AMBULANCE_ARRIVAL_START_S
 
     def __post_init__(self):
         if self.duration_s <= 0 or self.time_step_s <= 0:
             raise ValueError("duration_s and time_step_s must be positive")
         if not 0 <= self.ambulance_probability <= 1:
             raise ValueError("ambulance_probability must be between zero and one")
+        if self.ambulance_interval_s is not None and self.ambulance_interval_s <= 0:
+            raise ValueError("ambulance_interval_s must be positive or None")
+        if self.ambulance_start_s < 0:
+            raise ValueError("ambulance_start_s cannot be negative")
         for rates in (self.rates_vpm, self.rates_after_vpm, self.surge_rates_vpm):
             if rates is not None and (set(rates) - set(ROADS) or any(float(v) < 0 for v in rates.values())):
                 raise ValueError("rates must be non-negative and use N, S, E, W")
@@ -62,6 +68,15 @@ class Scenario:
             for road in ROADS:
                 if rng.random() < min(1.0, float(rates.get(road, 0)) * self.time_step_s / 60):
                     schedule.append(Arrival(time_s, road, rng.random() < self.ambulance_probability))
+        # This independent seeded stream keeps emergency events identical for
+        # every controller without making them depend on ordinary arrivals.
+        if self.ambulance_interval_s is not None:
+            emergency_rng = random.Random(f"ambulance:{seed}:{self.name}")
+            time_s = self.ambulance_start_s
+            while time_s < self.duration_s:
+                schedule.append(Arrival(time_s, emergency_rng.choice(ROADS), True))
+                time_s += self.ambulance_interval_s
+        schedule.sort()
         return schedule
 
 

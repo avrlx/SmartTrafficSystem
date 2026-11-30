@@ -1,0 +1,32 @@
+{
+  "configuration": {
+    "discount_factor": 0.9,
+    "learning_rate": 0.1,
+    "minimum_epsilon": 0.05,
+    "scenarios": [
+      "normal",
+      "ns-heavy",
+      "ew-heavy",
+      "shifting"
+    ],
+    "seed": 1000,
+    "state_encoding": "ns_queue_level,ew_queue_level,current_green(0=NS,1=EW)"
+  },
+  "deterministic_inference": true,
+  "duration_per_episode_s": 1200,
+  "elapsed_wall_time_s": 39.979254374997254,
+  "episodes_completed": 500,
+  "exploration_disabled_for_verification": true,
+  "final_average_ambulance_delay_s": 7.428571428571429,
+  "final_average_wait_s": 26.372282608695652,
+  "final_epsilon": 0.050000000000000044,
+  "history_path": "training/training_history.csv",
+  "model_loaded": true,
+  "q_table_path": "training/q_table.json",
+  "state_action_pairs_explored": 100,
+  "state_visitation_percent": 100.0,
+  "states_visited": 50,
+  "status": "complete",
+  "total_episodes": 500,
+  "total_possible_states": 50
+}

@@ -33,6 +33,14 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_scenario("not-a-scenario")
 
+    def test_automatic_ambulances_are_seeded_schedule_events(self):
+        scenario = get_scenario("normal", duration_s=250)
+        first, second = scenario.generate_schedule(17), scenario.generate_schedule(17)
+        ambulances = [arrival for arrival in first if arrival.is_ambulance]
+        self.assertEqual(first, second)
+        self.assertTrue(ambulances)
+        self.assertEqual(ambulances[0].time_s, 45.0)
+
 
 if __name__ == "__main__":
     unittest.main()

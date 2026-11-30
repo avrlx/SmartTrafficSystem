@@ -26,11 +26,19 @@ class RoadTests(unittest.TestCase):
             road.add_vehicle(vehicle)
             road.update(TIME_STEP, green)
             self.assertLess(vehicle.position, 0)
-            self.assertEqual(vehicle.speed, 2)
             for _ in range(10):
                 road.update(TIME_STEP, green)
-            self.assertLess(vehicle.position, 0)
+            self.assertAlmostEqual(vehicle.position, 0.0, places=6)
             self.assertEqual(vehicle.speed, 0)
+
+    def test_first_vehicle_stops_at_the_world_stop_line(self):
+        road = Road("North")
+        vehicle = Vehicle(1, "North", position=-30, speed=10)
+        road.add_vehicle(vehicle)
+        for _ in range(20):
+            road.update(TIME_STEP, green=False)
+        self.assertAlmostEqual(vehicle.position, 0.0, places=6)
+        self.assertEqual(vehicle.speed, 0)
 
     def test_vehicle_too_close_to_stop_line_may_clear(self):
         road = Road("North")

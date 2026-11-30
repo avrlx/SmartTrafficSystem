@@ -36,6 +36,16 @@ class SignalTests(unittest.TestCase):
         advance(signal, YELLOW_DURATION + ALL_RED_DURATION)
         self.assertEqual(signal.phase, Phase.EW_GREEN)
 
+    def test_countdown_is_derived_from_the_authoritative_phase_clock(self):
+        signal = TrafficSignal()
+        self.assertEqual(signal.countdown_seconds, GREEN_DURATION)
+        signal.update(TIME_STEP)
+        self.assertEqual(signal.remaining_time, GREEN_DURATION - TIME_STEP)
+        self.assertEqual(signal.countdown_seconds, GREEN_DURATION)
+        advance(signal, GREEN_DURATION - TIME_STEP)
+        self.assertEqual(signal.phase, Phase.YELLOW)
+        self.assertEqual(signal.countdown_seconds, YELLOW_DURATION)
+
     def test_clearance_durations_and_no_opposing_green(self):
         signal = TrafficSignal("NS")
         advance(signal, GREEN_DURATION, requested_axis="EW")

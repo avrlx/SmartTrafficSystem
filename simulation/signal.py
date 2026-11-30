@@ -1,4 +1,5 @@
 from enum import Enum
+from math import ceil
 
 from config import ALL_RED_DURATION, GREEN_DURATION, MIN_GREEN_BEFORE_PREEMPT, YELLOW_DURATION
 
@@ -33,6 +34,22 @@ class TrafficSignal:
 
     def vehicle_green_axis(self):
         return self.green_axis if self.phase in (Phase.NS_GREEN, Phase.EW_GREEN) else None
+
+    @property
+    def phase_duration(self):
+        if self.phase in (Phase.NS_GREEN, Phase.EW_GREEN):
+            return GREEN_DURATION
+        return YELLOW_DURATION if self.phase == Phase.YELLOW else ALL_RED_DURATION
+
+    @property
+    def remaining_time(self):
+        """Authoritative seconds left in the current signal phase."""
+        return max(0.0, self.phase_duration - self.phase_elapsed)
+
+    @property
+    def countdown_seconds(self):
+        """Display countdown rounded up so a partial second remains visible."""
+        return int(ceil(max(0.0, self.remaining_time - 1e-9)))
 
     def request_axis(self, axis):
         if axis not in self._AXES:
