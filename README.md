@@ -19,8 +19,25 @@ An offline Python simulation of a four-way traffic junction with adaptive signal
 - Tkinter for graphical visualization
 - Custom Python simulation engine
 - Standard-library tabular Q-learning
-- Pygame or Tkinter-based visualization
-- Matplotlib for optional performance graphs
+- No third-party runtime dependencies
+
+## System Architecture
+
+```text
+Simulation → sensor state → controller → safe signal state machine → simulation
+```
+
+`TrafficSimulation.get_state()` is the shared sensor interface. Controllers
+return only `NS` or `EW`; `TrafficSignal` enforces yellow/all-red clearance,
+ambulance priority, and the 90-second maximum-wait safety rule. The Tkinter
+views render this state and never move vehicles or bypass signal safety.
+
+Team responsibilities:
+
+- Member 1: integration, release documentation, and verification.
+- Member 2: vehicle, road, signal, and traffic simulation.
+- Member 3: conventional controllers and tabular Q-learning.
+- Member 4: schedules, shared metrics, evaluation, and visualization.
 
 ## Core V2 Parameters
 
@@ -49,7 +66,7 @@ SmartTrafficSystem/
 ├── controllers/      # Fixed, tuned, smart-rule, and Q-learning controllers
 ├── training/         # Training, scenarios, evaluation, and metrics
 ├── visualization/    # Renderer and comparison dashboard
-├── test/             # Unit and integration tests
+├── tests/            # Unit and integration tests
 ├── results/          # CSV exports and benchmark logs
 ├── config.py         # Shared V2 constants
 ├── main.py           # Application entry point
@@ -102,6 +119,12 @@ pip install -r requirements.txt
 python main.py
 ```
 
+For a short deterministic headless smoke run:
+
+```bash
+python3 main.py --duration 5 --seed 42
+```
+
 ## Run Tests
 
 ```bash
@@ -132,6 +155,20 @@ scenario, seed, and duration records are not written twice. Training seeds
 (`3000–3049`) are disjoint. There is deliberately no command that runs the
 locked set.
 
+## Training and Model Loading
+
+Train without network access, using only the project's tabular implementation:
+
+```bash
+python3 -m training.train --episodes 500 --seed 1000 \
+  --output training/q_table.json --history training/training_history.csv
+```
+
+The dashboard automatically loads `training/q_table.json` when it exists. If
+the file is absent or invalid, it says so and uses a deterministic, explicitly
+untrained fallback; it never claims that fallback is trained. Training seeds
+are separate from both tuning and locked test seeds.
+
 ## Visual Debugging and Dashboard
 
 ```bash
@@ -146,11 +183,53 @@ The dashboard uses a fixed 0.5-second simulation step and a shared arrival
 schedule. Its Results and Learning curve buttons display saved CSV data only;
 they show an empty state until evaluations or training have been run.
 
+## Reproducing and Interpreting Results
+
+Use the same scenario name, seed, duration, and controller configuration to
+reproduce an evaluation exactly. Evaluation records include all of these
+values, plus average/worst/95th-percentile wait, throughput, unfinished
+vehicles, queue length, switch rate, and ambulance delay. See
+[`results/README.md`](results/README.md) for the verified-result policy and
+known limitations.
+
+The official 50-seed locked evaluation is intentionally not exposed as an
+ordinary command and has not been run. It is reserved until the design is
+frozen.
+
+## Troubleshooting
+
+- Run commands from the repository root with Python 3.10 or newer.
+- If `tkinter` is unavailable, install the Tk package supplied by your Python
+  distribution, then rerun the dashboard command.
+- If the dashboard reports a missing Q-table, run the training command above
+  or proceed with its clearly labelled untrained fallback.
+- If a result chart is empty, run a tuning evaluation first; charts never use
+  placeholder data.
+- If an existing result is not appended, it is a duplicate of the same
+  controller/configuration, scenario, seed, and duration.
+
 ## Project Status
 
 The repository contains the simulation engine, signal safety logic, conventional and learning controllers, an optional pedestrian extension, and evaluation entry points. Pedestrian behavior is not part of the core V2 benchmark.
 
 Headless training and reproducible controller comparison should use the 20 tuning seeds and 50 locked testing seeds specified for V2 evaluation. Final implementation and locked-test reporting remain separate from development tuning.
+
+## Known Limitations
+
+- One four-way junction, one incoming lane per road, and straight-only travel.
+- No lane changing, real sensors, network control, or real-road validation.
+- Vehicle arrivals and ambulance events are simulated.
+- A trained Q-table is generated locally and is not bundled as a claimed
+  benchmark model; compare controllers only using saved evaluation output.
+- The 30-minute GUI stability run and locked evaluation remain pending. To run
+  the stability check, start the dashboard with
+  `python3 -m visualization.dashboard --scenario normal --seed 42`, leave it
+  at ×1 for 30 wall-clock minutes, exercise Pause, Step, Reset, Ambulance, and
+  scenario selection, then close the window normally and retain the console
+  record.
+
+For a concise demonstration script, judge answers, and a 60-second pitch, see
+[`PRESENTATION.md`](PRESENTATION.md).
 
 ## Team Contribution
 

@@ -5,6 +5,7 @@ import argparse
 import csv
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 from typing import Iterable
@@ -50,6 +51,10 @@ def controller_version(controller: object) -> str:
               and isinstance(value, (str, int, float, bool, type(None)))}
     if hasattr(controller, "smart_rule"):
         values["margin"] = controller.smart_rule.margin
+    if isinstance(controller, QLearningController):
+        table = {",".join(map(str, state)): actions for state, actions in controller.q_table.items()}
+        encoded = json.dumps(table, sort_keys=True, separators=(",", ":"))
+        values["q_table_sha256"] = hashlib.sha256(encoded.encode()).hexdigest()
     return json.dumps(values, sort_keys=True, separators=(",", ":"))
 
 
@@ -88,6 +93,7 @@ def evaluate(controller: object, scenario: Scenario | str, seed: int, duration_s
         raise ValueError("duration_s must be positive")
     if hasattr(controller, "reset"):
         controller.reset()
+    version = controller_version(controller)
     schedule = tuple(item for item in scenario.generate_schedule(seed) if item.time_s < duration_s)
     simulation = TrafficSimulation(seed=seed, arrival_schedule=schedule)
     collector, arrivals = MetricsCollector(duration_s), {}
@@ -117,7 +123,7 @@ def evaluate(controller: object, scenario: Scenario | str, seed: int, duration_s
             collector.set_vehicle_wait(vehicle.vehicle_id, vehicle.wait_time)
             if vehicle.is_ambulance:
                 collector.record_ambulance_delay(vehicle.vehicle_id, max(0.0, simulation.time - arrivals[vehicle.vehicle_id] - baseline))
-    result = EvaluationResult(type(controller).__name__, controller_version(controller), scenario.name,
+    result = EvaluationResult(type(controller).__name__, version, scenario.name,
                               seed, duration_s, schedule, collector.calculate())
     if save_to is not None:
         append_result(result, save_to)
@@ -152,8 +158,19 @@ def append_result(result: EvaluationResult, path: str | Path = "results/evaluati
 
 CONTROLLERS = {
     "fixed": FixedTimerController, "tuned": TunedTimerController, "smart": SmartRuleController,
-    "ambulance": SmartRuleAmbulanceOverride, "q-learning": lambda: QLearningController(epsilon=0),
+    "ambulance": SmartRuleAmbulanceOverride,
 }
+
+
+def q_learning_controller(model_path: str | Path = "training/q_table.json") -> QLearningController:
+    """Load the local exhibition model when present; otherwise remain explicit zero-table baseline."""
+    controller, path = QLearningController(epsilon=0), Path(model_path)
+    if path.exists():
+        controller.load(path)
+    return controller
+
+
+CONTROLLERS["q-learning"] = q_learning_controller
 
 
 def evaluate_tuning(scenarios: Iterable[str] = ("low", "normal", "heavy", "ns-heavy", "ew-heavy", "shifting", "surge"),

@@ -7,7 +7,7 @@ from controllers.fixed_timer import FixedTimerController
 from controllers.q_learning import QLearningController
 from controllers.smart_rule import SmartRuleAmbulanceOverride, SmartRuleController
 from controllers.tuned_timer import TunedTimerController
-from training.evaluate import LOCKED_TEST_SEEDS, TRAINING_SEEDS, TUNING_SEEDS, append_result, evaluate
+from training.evaluate import LOCKED_TEST_SEEDS, TRAINING_SEEDS, TUNING_SEEDS, append_result, controller_version, evaluate, q_learning_controller
 from training.scenarios import get_scenario
 from simulation.traffic import TrafficSimulation
 
@@ -41,6 +41,19 @@ class EvaluationTests(unittest.TestCase):
                 rows = list(csv.DictReader(file))
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["scenario"], "Low balanced")
+
+    def test_q_table_is_part_of_controller_version(self):
+        first, second = QLearningController(epsilon=0), QLearningController(epsilon=0)
+        second.q_table[(0, 0, 0)] = {"NS": 1.0, "EW": 0.0}
+        self.assertNotEqual(controller_version(first), controller_version(second))
+
+    def test_evaluation_q_factory_loads_local_model(self):
+        source = QLearningController(epsilon=0)
+        source.q_table[(0, 0, 0)] = {"NS": 1.0, "EW": 0.0}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "q_table.json"
+            source.save(path)
+            self.assertEqual(q_learning_controller(path).q_table, source.q_table)
 
     def test_schedule_is_fed_identically_to_simulations(self):
         schedule = get_scenario("normal", duration_s=20, ambulance_probability=.2).generate_schedule(12)
