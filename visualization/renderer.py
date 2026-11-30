@@ -8,6 +8,7 @@ class JunctionRenderer:
     """Draw a top-down junction without advancing or otherwise changing it."""
 
     _CAR_COLOURS = ("#38bdf8", "#a78bfa", "#2dd4bf", "#f59e0b")
+    _VISIBLE_APPROACH_M = 75.0
 
     def __init__(self, canvas):
         self.canvas = canvas
@@ -161,7 +162,8 @@ class JunctionRenderer:
             self._signal_head(x, y, axis, state["phase"], scale)
 
         available = max(1, min(width, height) / 2 - intersection_half - 10 * scale)
-        pixels_per_world = available / ROAD_LENGTH
+        visible_approach = min(ROAD_LENGTH, self._VISIBLE_APPROACH_M)
+        pixels_per_world = available / visible_approach
         lanes = {
             "North": (cx - 22 * scale, cy - intersection_half, (0, 1)),
             "South": (cx + 22 * scale, cy + intersection_half, (0, -1)),
@@ -171,7 +173,11 @@ class JunctionRenderer:
         for road, (stop_x, stop_y, direction) in lanes.items():
             # Backlog has no road position yet, so it is represented by the queue metrics instead of overlapping cars.
             for vehicle in simulation.roads[road].vehicles:
-                distance = min(ROAD_LENGTH, max(0.0, -vehicle.position)) / ROAD_LENGTH * available
+                upstream_distance = max(0.0, -vehicle.position)
+                # shortcut: the nearest 75 m is rendered, show long queues through the queue metric until a zoomable view is needed.
+                if upstream_distance > visible_approach:
+                    continue
+                distance = upstream_distance / visible_approach * available
                 self._vehicle(vehicle, stop_x - direction[0] * distance, stop_y - direction[1] * distance,
                               direction, pixels_per_world, state["time"])
         for vehicle in simulation.transit_vehicles:
