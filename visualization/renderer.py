@@ -42,9 +42,8 @@ class JunctionRenderer:
     def _vehicle(self, vehicle, px, py, forward, pixels_per_world, simulation_time):
         canvas = self.canvas
         right = (-forward[1], forward[0])
-        # Position and silhouette now use the same world-to-screen scale.  A
-        # 4.5 m car therefore remains shorter than the 6.5 m queue spacing.
-        length = CAR_LENGTH * pixels_per_world / 2
+        # Vehicles are visually enlarged while simulation spacing remains physical.
+        length = CAR_LENGTH * pixels_per_world * .625
         width = max(1.2, length * .55)
         body_x, body_y = px - forward[0] * length, py - forward[1] * length
         ambulance = vehicle.is_ambulance

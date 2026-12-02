@@ -51,7 +51,8 @@ class SimulationPanel:
 
     def __init__(self, parent, title, controller, schedule, accent):
         self.controller, self.schedule = controller, tuple(schedule)
-        self.simulation = TrafficSimulation(arrival_schedule=self.schedule)
+        self.simulation = TrafficSimulation(arrival_schedule=self.schedule,
+                                            ambulance_priority=not isinstance(controller, FixedTimerController))
         self.requested_axis, self.steps = None, 0
         self.frame = tk.Frame(parent, bg=CARD, highlightbackground="#20324a", highlightthickness=1)
         self.frame.pack(side="left", fill="both", expand=True, padx=7, pady=4)
@@ -69,7 +70,8 @@ class SimulationPanel:
     def reset(self):
         if hasattr(self.controller, "reset"):
             self.controller.reset()
-        self.simulation = TrafficSimulation(arrival_schedule=self.schedule)
+        self.simulation = TrafficSimulation(arrival_schedule=self.schedule,
+                                            ambulance_priority=not isinstance(self.controller, FixedTimerController))
         self.requested_axis, self.steps = None, 0
 
     def step(self):

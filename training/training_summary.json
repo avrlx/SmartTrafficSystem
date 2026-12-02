@@ -14,7 +14,7 @@
   },
   "deterministic_inference": true,
   "duration_per_episode_s": 1200,
-  "elapsed_wall_time_s": 39.979254374997254,
+  "elapsed_wall_time_s": 40.58540062500015,
   "episodes_completed": 500,
   "exploration_disabled_for_verification": true,
   "final_average_ambulance_delay_s": 7.428571428571429,

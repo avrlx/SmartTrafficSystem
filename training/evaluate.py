@@ -23,7 +23,7 @@ TRAINING_SEEDS = tuple(range(1000, 1100))
 TUNING_SEEDS = tuple(range(2000, 2020))
 LOCKED_TEST_SEEDS = tuple(range(3000, 3050))
 # Changes to vehicle motion invalidate comparisons with older simulation runs.
-SIMULATION_REVISION = "v2.2-q-action-transit"
+SIMULATION_REVISION = "v2.3-fixed-no-ambulance-preempt"
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ def measure_capacity_vpm(duration_s: float = EPISODE_LENGTH) -> float:
     """Measure fixed-timer saturated capacity with no ambulance preemption."""
     schedule = [Arrival(step * TIME_STEP, road[0])
                 for step in range(round(duration_s / TIME_STEP)) for road in ROADS]
-    simulation, controller = TrafficSimulation(arrival_schedule=schedule), FixedTimerController()
+    simulation, controller = TrafficSimulation(arrival_schedule=schedule, ambulance_priority=False), FixedTimerController()
     for step in range(round(duration_s / TIME_STEP)):
         requested = controller.choose_next_axis(simulation.get_state()) if step % round(GREEN_DURATION / TIME_STEP) == 0 else None
         simulation.step(requested)
@@ -98,7 +98,8 @@ def evaluate(controller: object, scenario: Scenario | str, seed: int, duration_s
         controller.reset()
     version = controller_version(controller)
     schedule = tuple(item for item in scenario.generate_schedule(seed) if item.time_s < duration_s)
-    simulation = TrafficSimulation(seed=seed, arrival_schedule=schedule)
+    simulation = TrafficSimulation(seed=seed, arrival_schedule=schedule,
+                                   ambulance_priority=not isinstance(controller, FixedTimerController))
     collector, arrivals = MetricsCollector(duration_s), {}
     baseline = ambulance_baseline_s()
     requested_axis, last_switches = None, 0

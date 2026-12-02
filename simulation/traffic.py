@@ -21,11 +21,12 @@ class TrafficSimulation:
     """Seeded, headless four-road traffic simulation."""
 
     def __init__(self, seed=0, arrival_probabilities=None, signal=None, arrival_schedule=None,
-                 ambulance_interval_s=AMBULANCE_ARRIVAL_INTERVAL_S):
+                 ambulance_interval_s=AMBULANCE_ARRIVAL_INTERVAL_S, ambulance_priority=True):
         self.rng = random.Random(seed)
         self.seed = seed
         self.roads = {name: Road(name) for name in ROADS}
         self.signal = signal if signal is not None else TrafficSignal()
+        self.ambulance_priority = ambulance_priority
         default_probability = VEHICLE_ARRIVAL_RATE_PER_MIN * TIME_STEP / 60.0
         self.arrival_probabilities = {road: default_probability for road in ROADS}
         if arrival_probabilities:
@@ -185,7 +186,7 @@ class TrafficSimulation:
                     self._ambulance_delay_total += vehicle.wait_time
                     self._ambulance_delay_count += 1
         self.time += TIME_STEP
-        ambulance_axis = self.detected_ambulance_axis()
+        ambulance_axis = self.detected_ambulance_axis() if self.ambulance_priority else None
         max_wait_axis = self.max_wait_axis()
         priority_axis = ambulance_axis or max_wait_axis
         if priority_axis and priority_axis != requested_axis:
@@ -229,6 +230,7 @@ class TrafficSimulation:
             "ambulance_roads": ambulance_roads,
             "ambulance_wait_time": ambulance.wait_time if ambulance else 0.0,
             "ambulance_priority_status": (
+                "disabled" if not self.ambulance_priority else
                 "active green" if ambulance_axis == green_axis else "safe clearance requested"
                 if ambulance_axis else "inactive"
             ),

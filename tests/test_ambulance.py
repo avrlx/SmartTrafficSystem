@@ -15,6 +15,14 @@ def advance(simulation, seconds):
 
 
 class AmbulanceTests(unittest.TestCase):
+    def test_ambulance_does_not_preempt_when_priority_is_disabled(self):
+        simulation = TrafficSimulation(seed=0, arrival_probabilities=no_arrivals(), ambulance_priority=False)
+        simulation.spawn("East", ambulance=True)
+        advance(simulation, MIN_GREEN_BEFORE_PREEMPT - TIME_STEP)
+        simulation.step(requested_axis="NS")
+        self.assertEqual(simulation.signal.phase, Phase.NS_GREEN)
+        self.assertEqual(simulation.get_state()["ambulance_priority_status"], "disabled")
+
     def test_opposing_ambulance_starts_safe_preemption_after_minimum_green(self):
         simulation = TrafficSimulation(seed=0, arrival_probabilities=no_arrivals())
         simulation.spawn("East", ambulance=True)

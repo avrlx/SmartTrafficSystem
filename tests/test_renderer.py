@@ -25,6 +25,12 @@ class _Canvas:
 
 
 class RendererTests(unittest.TestCase):
+    def test_vehicle_silhouette_is_enlarged(self):
+        canvas = _Canvas()
+        JunctionRenderer(canvas)._vehicle(Vehicle(1, "North"), 100, 100, (0, 1), 10, 0)
+        body = canvas.items[0][1]
+        self.assertGreater(max(body[1::2]) - min(body[1::2]), CAR_LENGTH * 10)
+
     def test_drawing_does_not_change_the_simulation(self):
         simulation = TrafficSimulation(arrival_probabilities={road: 0.0 for road in ROADS})
         simulation.spawn("North", ambulance=True)

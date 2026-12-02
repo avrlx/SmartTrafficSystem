@@ -53,7 +53,7 @@ then run repeatable evaluations and review the saved metrics.
 - Single four-way junction serving North-South (NS) and East-West (EW) axes.
 - One-lane approaches with straight-through vehicle movement.
 - Fixed-timer, tuned-timer, smart-rule, smart-rule with ambulance override, and tabular Q-learning control.
-- Immutable safety clearance and ambulance preemption hierarchy.
+- Immutable safety clearance; ambulance preemption for adaptive controllers only.
 - Queue accounting that includes stopped vehicles and entry backlog.
 - Deterministic, reproducible simulation and evaluation.
 - Optional pedestrian simulation, kept outside the core V2 evaluation.
@@ -75,7 +75,7 @@ Simulation → sensor state → controller → safe signal state machine → sim
 
 `TrafficSimulation.get_state()` is the shared sensor interface. Controllers
 return only `NS` or `EW`; `TrafficSignal` enforces yellow/all-red clearance,
-ambulance priority, and the 90-second maximum-wait safety rule. The Tkinter
+ambulance priority for adaptive controllers, and the 90-second maximum-wait safety rule. The Tkinter
 views render this state and never move vehicles or bypass signal safety.
 
 Team responsibilities:
